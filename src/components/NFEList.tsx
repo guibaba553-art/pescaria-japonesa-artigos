@@ -1,11 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useToast } from '@/hooks/use-toast';
-import { FileText, Download, AlertCircle, ArrowDown, ArrowUp, Calendar, Hash, Eye, Ban, Loader2, RefreshCw, User, DollarSign } from 'lucide-react';
+import {
+  FileText, Download, AlertCircle, ArrowDown, ArrowUp, Calendar, Hash,
+  Eye, Ban, Loader2, RefreshCw, User, DollarSign, ChevronLeft, ChevronRight,
+} from 'lucide-react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
@@ -13,31 +16,26 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
-
-interface NFE {
-  id: string;
-  order_id: string;
-  nfe_number: string | null;
-  nfe_key: string | null;
-  nfe_xml_url: string | null;
-  danfe_url: string | null;
-  status: string;
-  error_message: string | null;
-  emitted_at: string | null;
-  created_at: string;
-  tipo: string;
-  modelo: string | null;
-  fornecedor_nome: string | null;
-  fornecedor_cnpj: string | null;
-  valor_total: number | null;
-  customer_name: string | null;
-  customer_company_name: string | null;
-}
+import {
+  NFE_PAGE_SIZE,
+  getNfePageRange,
+  getNfeTotalPages,
+  normalizeNfeRow,
+  shouldShowNfeDisabledAlert,
+  type NFE,
+  type NfeTabCounts,
+  type NfeTabKey,
+} from '@/lib/nfePagination';
 
 interface NFEListProps {
   settings: any;
+  systemEnabled?: boolean;
+  tabCounts?: NfeTabCounts;
   onRefresh: () => void;
 }
+
+const NFE_SELECT: string =
+  'id, order_id, nfe_number, nfe_key, nfe_xml_url, danfe_url, status, error_message, emitted_at, created_at, tipo, modelo, fornecedor_nome, fornecedor_cnpj, valor_total, orders(customers(full_name, company_name))';
 
 const statusBadge = (status: string) => {
   if (status === 'success')
@@ -65,14 +63,111 @@ const statusBadge = (status: string) => {
   };
 };
 
-export function NFEList({ settings, onRefresh }: NFEListProps) {
+export function NFEList({ settings, systemEnabled, tabCounts, onRefresh }: NFEListProps) {
+  const [activeTab, setActiveTab] = useState<NfeTabKey>('nfe');
+  const [pageByTab, setPageByTab] = useState<Record<NfeTabKey, number>>({
+    nfe: 1,
+    nfce: 1,
+    entrada: 1,
+  });
   const [nfes, setNfes] = useState<NFE[]>([]);
+  const [counts, setCounts] = useState<NfeTabCounts>(
+    tabCounts ?? { nfe: 0, nfce: 0, entrada: 0 },
+  );
+  const [resolvedEnabled, setResolvedEnabled] = useState<boolean>(
+    Boolean(systemEnabled || settings?.nfe_enabled),
+  );
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<NFE | null>(null);
   const [cancelReason, setCancelReason] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [checkingId, setCheckingId] = useState<string | null>(null);
   const { toast } = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (tabCounts) setCounts(tabCounts);
+  }, [tabCounts?.nfe, tabCounts?.nfce, tabCounts?.entrada]);
+
+  useEffect(() => {
+    if (systemEnabled !== undefined || settings?.nfe_enabled) {
+      setResolvedEnabled(Boolean(systemEnabled || settings?.nfe_enabled));
+    }
+  }, [systemEnabled, settings?.nfe_enabled]);
+
+  const currentPage = pageByTab[activeTab];
+
+  const loadTabPage = useCallback(
+    async (tab: NfeTabKey, page: number, options?: { silent?: boolean; attempt?: number }) => {
+      const silent = options?.silent ?? false;
+      const attempt = options?.attempt ?? 0;
+      const seq = ++requestSeqRef.current;
+
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+
+      try {
+        const { from, to } = getNfePageRange(page, NFE_PAGE_SIZE);
+
+        const query =
+          tab === 'nfe'
+            ? supabase
+                .from('nfe_emissions')
+                .select(NFE_SELECT, { count: 'exact' })
+                .eq('tipo', 'saida')
+                .or('modelo.eq.55,modelo.is.null')
+                .order('created_at', { ascending: false })
+                .range(from, to)
+            : tab === 'nfce'
+              ? supabase
+                  .from('nfe_emissions')
+                  .select(NFE_SELECT, { count: 'exact' })
+                  .eq('tipo', 'saida')
+                  .eq('modelo', '65')
+                  .order('created_at', { ascending: false })
+                  .range(from, to)
+              : supabase
+                  .from('nfe_emissions')
+                  .select(NFE_SELECT, { count: 'exact' })
+                  .eq('tipo', 'entrada')
+                  .order('created_at', { ascending: false })
+                  .range(from, to);
+
+        const { data, count, error } = await query;
+        if (error) throw error;
+        if (seq !== requestSeqRef.current) return;
+
+        setNfes((data || []).map(normalizeNfeRow));
+        if (typeof count === 'number') {
+          setCounts((prev) => (prev[tab] === count ? prev : { ...prev, [tab]: count }));
+        }
+      } catch (error: any) {
+        if (seq !== requestSeqRef.current) return;
+        const msg = String(error?.message || '');
+        const isNetwork =
+          msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('network');
+        if (isNetwork && attempt < 2) {
+          await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+          if (seq === requestSeqRef.current) {
+            return loadTabPage(tab, page, { silent, attempt: attempt + 1 });
+          }
+          return;
+        }
+        if (!isNetwork) {
+          toastRef.current({ title: 'Erro ao carregar NF-es', description: msg, variant: 'destructive' });
+        }
+      } finally {
+        if (seq === requestSeqRef.current) {
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [],
+  );
 
   const handleCheckStatus = async (nfe: NFE) => {
     setCheckingId(nfe.id);
@@ -80,7 +175,7 @@ export function NFEList({ settings, onRefresh }: NFEListProps) {
       const { data, error } = await supabase.functions.invoke('check-nfe-status');
       if (error) throw error;
       const result = (data as any)?.results?.find((r: any) => r.id === nfe.id);
-      await loadNFEs();
+      await loadTabPage(activeTab, currentPage, { silent: true });
       if (result?.focusStatus === 'autorizado' || result?.updated) {
         toast({ title: 'Status atualizado', description: `SEFAZ: ${result.focusStatus || 'atualizado'}` });
       } else {
@@ -117,7 +212,7 @@ export function NFEList({ settings, onRefresh }: NFEListProps) {
       });
       setCancelTarget(null);
       setCancelReason('');
-      await loadNFEs();
+      await loadTabPage(activeTab, currentPage, { silent: true });
       onRefresh?.();
     } catch (err: any) {
       toast({
@@ -130,130 +225,68 @@ export function NFEList({ settings, onRefresh }: NFEListProps) {
     }
   };
 
+  // Busca a página atual sempre que a aba ou o número da página mudar
   useEffect(() => {
-    loadNFEs();
+    loadTabPage(activeTab, currentPage);
+  }, [activeTab, currentPage, loadTabPage]);
 
-    // Realtime: atualiza a lista assim que qualquer NF-e mudar (status, cancelamento, etc.)
+  // Realtime (com debounce) + atualização quando a aba do navegador volta a ficar visível
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleSilentRefresh = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (document.visibilityState === 'visible') {
+          loadTabPage(activeTab, currentPage, { silent: true });
+        }
+      }, 600);
+    };
+
     const channel = supabase
       .channel('nfe-emissions-realtime')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'nfe_emissions' },
-        () => loadNFEs(),
+        scheduleSilentRefresh,
       )
       .subscribe();
 
-    // Fallback: refetch a cada 30s e quando a aba volta ao foco
-    const interval = setInterval(() => loadNFEs(), 30000);
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        loadTabPage(activeTab, currentPage, { silent: true });
+      }
+    }, 60000);
+
     const onVisible = () => {
-      if (document.visibilityState === 'visible') loadNFEs();
+      if (document.visibilityState === 'visible') scheduleSilentRefresh();
     };
-    const onFocus = () => loadNFEs();
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', onFocus);
 
     return () => {
+      if (timer) clearTimeout(timer);
       supabase.removeChannel(channel);
       clearInterval(interval);
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', onFocus);
     };
-  }, []);
+  }, [activeTab, currentPage, loadTabPage]);
 
-  const loadNFEs = async (attempt = 0) => {
-    try {
-      // Paginação: o backend limita a 1000 linhas por requisição
-      const PAGE = 1000;
-      const data: any[] = [];
-      for (let from = 0; ; from += PAGE) {
-        const { data: page, error } = await supabase
-          .from('nfe_emissions')
-          .select('*')
-          .order('created_at', { ascending: false })
-          .range(from, from + PAGE - 1);
-        if (error) throw error;
-        data.push(...(page || []));
-        if (!page || page.length < PAGE) break;
-      }
-
-      // Enriquece com dados do cliente através do pedido (busca em lotes)
-      const raw = (data || []) as any[];
-      const orderIds = [...new Set(raw.map((n) => n.order_id).filter(Boolean))];
-      const orderCustomerMap: Record<string, string | null> = {};
-      const customerMap: Record<string, { full_name?: string; company_name?: string }> = {};
-
-      const chunk = <T,>(arr: T[], size: number): T[][] => {
-        const out: T[][] = [];
-        for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
-        return out;
-      };
-
-      if (orderIds.length > 0) {
-        for (const batch of chunk(orderIds, 100)) {
-          const { data: ordersData, error: ordersError } = await supabase
-            .from('orders')
-            .select('id, customer_id')
-            .in('id', batch);
-          if (ordersError) console.error('[NFEList] Erro ao buscar pedidos:', ordersError);
-          ordersData?.forEach((o: any) => {
-            orderCustomerMap[o.id] = o.customer_id;
-          });
-        }
-
-        const customerIds = [...new Set(Object.values(orderCustomerMap).filter(Boolean))];
-        if (customerIds.length > 0) {
-          for (const batch of chunk(customerIds, 100)) {
-            const { data: customersData, error: customersError } = await supabase
-              .from('customers')
-              .select('id, full_name, company_name')
-              .in('id', batch);
-            if (customersError) console.error('[NFEList] Erro ao buscar clientes:', customersError);
-            customersData?.forEach((c: any) => {
-              customerMap[c.id] = { full_name: c.full_name, company_name: c.company_name };
-            });
-          }
-        }
-      }
-
-      const enriched: NFE[] = raw.map((n) => {
-        const customerId = orderCustomerMap[n.order_id];
-        const customer = customerId ? customerMap[customerId] : null;
-        return {
-          ...n,
-          valor_total: n.valor_total ?? null,
-          customer_name: customer?.full_name || null,
-          customer_company_name: customer?.company_name || null,
-        };
-      });
-
-      setNfes(enriched);
-    } catch (error: any) {
-      const msg = String(error?.message || '');
-      const isNetwork = msg.includes('Failed to fetch') || msg.includes('NetworkError') || msg.includes('network');
-      // Retry silencioso até 3x para falhas transitórias de rede
-      if (isNetwork && attempt < 3) {
-        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
-        return loadNFEs(attempt + 1);
-      }
-      // Só exibe toast se não for falha de rede transitória
-      if (!isNetwork) {
-        toast({
-          title: 'Erro ao carregar NF-es',
-          description: msg,
-          variant: 'destructive',
-        });
-      } else {
-        console.warn('[NFEList] Falha de rede ao carregar NF-es (silenciada):', msg);
-      }
-    } finally {
-      setLoading(false);
-    }
+  const goToPage = (tab: NfeTabKey, nextPage: number) => {
+    const totalPages = getNfeTotalPages(counts[tab], NFE_PAGE_SIZE);
+    const clamped = Math.min(Math.max(1, nextPage), totalPages);
+    setPageByTab((prev) => ({ ...prev, [tab]: clamped }));
   };
 
-  const renderNFEGrid = (filterFn: (nfe: NFE) => boolean, emptyLabel: string, isEntrada = false, labelPrefix = 'NF-e') => {
-    const filtered = nfes.filter(filterFn);
+  const renderNFEGrid = (tab: NfeTabKey, emptyLabel: string, isEntrada = false, labelPrefix = 'NF-e') => {
+    if (loading) {
+      return (
+        <div className="flex items-center justify-center py-12 text-muted-foreground">
+          <Loader2 className="w-5 h-5 animate-spin mr-2" />
+          Carregando notas fiscais...
+        </div>
+      );
+    }
 
-    if (filtered.length === 0) {
+    if (nfes.length === 0) {
       return (
         <div className="flex flex-col items-center justify-center py-16 text-muted-foreground rounded-xl border border-dashed bg-muted/30">
           <FileText className="w-14 h-14 mb-3 opacity-40" />
@@ -262,15 +295,20 @@ export function NFEList({ settings, onRefresh }: NFEListProps) {
       );
     }
 
+    const page = pageByTab[tab];
+    const totalCount = counts[tab];
+    const totalPages = getNfeTotalPages(totalCount, NFE_PAGE_SIZE);
+    const { from } = getNfePageRange(page, NFE_PAGE_SIZE);
+    const rangeStart = from + 1;
+    const rangeEnd = from + nfes.length;
+
     return (
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        {filtered.map((nfe) => {
-          const s = statusBadge(nfe.status);
-          return (
-            <Card
-              key={nfe.id}
-              className={`border-l-4 ${s.accent} transition-all hover:shadow-md`}
-            >
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {nfes.map((nfe) => {
+            const s = statusBadge(nfe.status);
+            return (
+              <Card key={nfe.id} className={`border-l-4 ${s.accent} transition-all hover:shadow-md`}>
               <div className="p-4 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0 flex-1">
@@ -289,7 +327,7 @@ export function NFEList({ settings, onRefresh }: NFEListProps) {
                           {labelPrefix} {nfe.nfe_number || '—'}
                         </p>
                         <p className="text-xs text-muted-foreground font-mono truncate">
-                          Pedido #{nfe.order_id.slice(0, 8)}
+                          {nfe.order_id ? `Pedido #${nfe.order_id.slice(0, 8)}` : 'Sem pedido'}
                         </p>
                       </>
                     )}
@@ -392,13 +430,49 @@ export function NFEList({ settings, onRefresh }: NFEListProps) {
                 )}
               </div>
             </Card>
-          );
-        })}
+            );
+          })}
+        </div>
+
+        {totalPages > 1 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t text-xs text-muted-foreground">
+            <span>
+              Mostrando {rangeStart}–{rangeEnd} de {totalCount.toLocaleString('pt-BR')} notas
+              {refreshing ? ' · Atualizando...' : ''}
+            </span>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => goToPage(tab, page - 1)}
+                disabled={page <= 1 || loading}
+                className="h-8 gap-1"
+              >
+                <ChevronLeft className="w-4 h-4" />
+                Anterior
+              </Button>
+              <span className="px-2 font-medium text-foreground">
+                Página {page} de {totalPages}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => goToPage(tab, page + 1)}
+                disabled={page >= totalPages || loading}
+                className="h-8 gap-1"
+              >
+                Próxima
+                <ChevronRight className="w-4 h-4" />
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
 
-  if (!settings?.nfe_enabled && nfes.length === 0) {
+  const totalAllTabs = counts.nfe + counts.nfce + counts.entrada;
+  if (shouldShowNfeDisabledAlert({ loading, nfeSystemEnabled: resolvedEnabled, totalCount: totalAllTabs })) {
     return (
       <Alert>
         <AlertCircle className="h-4 w-4" />
@@ -409,42 +483,34 @@ export function NFEList({ settings, onRefresh }: NFEListProps) {
     );
   }
 
-  if (loading) {
-    return <div className="text-center py-12 text-muted-foreground">Carregando notas fiscais...</div>;
-  }
-
-  const isNfe = (n: NFE) => n.tipo === 'saida' && (n.modelo === '55' || !n.modelo);
-  const isNfce = (n: NFE) => n.tipo === 'saida' && n.modelo === '65';
-  const isEntrada = (n: NFE) => n.tipo === 'entrada';
-
-  const countNfe = nfes.filter(isNfe).length;
-  const countNfce = nfes.filter(isNfce).length;
-  const countEntrada = nfes.filter(isEntrada).length;
-
   return (
     <>
-      <Tabs defaultValue="nfe" className="space-y-4">
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v as NfeTabKey)}
+        className="space-y-4"
+      >
         <TabsList className="grid w-full grid-cols-3 h-11">
           <TabsTrigger value="nfe" className="gap-2">
             <ArrowUp className="w-4 h-4" />
             NF-e
-            <Badge variant="secondary" className="h-5 min-w-5 px-1.5">{countNfe}</Badge>
+            <Badge variant="secondary" className="h-5 min-w-5 px-1.5">{counts.nfe}</Badge>
           </TabsTrigger>
           <TabsTrigger value="nfce" className="gap-2">
             <ArrowUp className="w-4 h-4" />
             NFC-e
-            <Badge variant="secondary" className="h-5 min-w-5 px-1.5">{countNfce}</Badge>
+            <Badge variant="secondary" className="h-5 min-w-5 px-1.5">{counts.nfce}</Badge>
           </TabsTrigger>
           <TabsTrigger value="entrada" className="gap-2">
             <ArrowDown className="w-4 h-4" />
             Entrada
-            <Badge variant="secondary" className="h-5 min-w-5 px-1.5">{countEntrada}</Badge>
+            <Badge variant="secondary" className="h-5 min-w-5 px-1.5">{counts.entrada}</Badge>
           </TabsTrigger>
         </TabsList>
 
-        <TabsContent value="nfe">{renderNFEGrid(isNfe, 'NF-e de saída', false, 'NF-e')}</TabsContent>
-        <TabsContent value="nfce">{renderNFEGrid(isNfce, 'NFC-e', false, 'NFC-e')}</TabsContent>
-        <TabsContent value="entrada">{renderNFEGrid(isEntrada, 'nota de entrada', true)}</TabsContent>
+        <TabsContent value="nfe">{renderNFEGrid('nfe', 'NF-e de saída', false, 'NF-e')}</TabsContent>
+        <TabsContent value="nfce">{renderNFEGrid('nfce', 'NFC-e', false, 'NFC-e')}</TabsContent>
+        <TabsContent value="entrada">{renderNFEGrid('entrada', 'nota de entrada', true)}</TabsContent>
       </Tabs>
 
       <AlertDialog open={!!cancelTarget} onOpenChange={(open) => { if (!open && !cancelling) { setCancelTarget(null); setCancelReason(''); } }}>

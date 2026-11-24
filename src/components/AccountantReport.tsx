@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/hooks/use-toast';
 import { Download, FileSpreadsheet, Loader2, TrendingUp, Receipt, ArrowDownToLine, Calculator } from 'lucide-react';
+import { fetchAllPaged } from '@/utils/fetchAllPaged';
 
 type SimplesAnnex = 'I' | 'II' | 'III';
 const ANNEX_RATES: Record<SimplesAnnex, { faixas: Array<{ ate: number; aliquota: number; deducao: number }> }> = {
@@ -76,43 +77,55 @@ export function AccountantReport() {
       const end = new Date(year, month, 1).toISOString();
       const last12Start = new Date(year, month - 13, 1).toISOString();
 
-      // Vendas online (orders pagos/entregues)
-      const { data: orders } = await supabase
-        .from('orders')
-        .select('id, total_amount, shipping_cost, status, source, created_at')
-        .gte('created_at', start)
-        .lt('created_at', end);
+      // Executa as 4 consultas em paralelo e com paginação completa (>1000 linhas)
+      const [orders, nfeSaida, nfeEntrada, orders12] = await Promise.all([
+        fetchAllPaged<any>(async (from, to) =>
+          await supabase
+            .from('orders')
+            .select('id, total_amount, shipping_cost, status, source, created_at')
+            .gte('created_at', start)
+            .lt('created_at', end)
+            .order('created_at', { ascending: false })
+            .range(from, to),
+        ),
+        fetchAllPaged<any>(async (from, to) =>
+          await supabase
+            .from('nfe_emissions')
+            .select('nfe_number, nfe_key, valor_total, status, emitted_at, modelo, ambiente, tipo')
+            .eq('tipo', 'saida')
+            .gte('created_at', start)
+            .lt('created_at', end)
+            .order('created_at', { ascending: false })
+            .range(from, to),
+        ),
+        fetchAllPaged<any>(async (from, to) =>
+          await supabase
+            .from('nfe_entrada_pendentes')
+            .select('numero_nfe, chave_nfe, fornecedor_nome, fornecedor_cnpj, valor_total, status, data_emissao')
+            .gte('created_at', start)
+            .lt('created_at', end)
+            .order('created_at', { ascending: false })
+            .range(from, to),
+        ),
+        fetchAllPaged<any>(async (from, to) =>
+          await supabase
+            .from('orders')
+            .select('total_amount, status, source, created_at')
+            .gte('created_at', last12Start)
+            .lt('created_at', start)
+            .neq('status', 'cancelado' as any)
+            .order('created_at', { ascending: false })
+            .range(from, to),
+        ),
+      ]);
 
-      const onlineOrders = (orders || []).filter((o) => o.source !== 'pdv' && (o.status as string) !== 'cancelado');
-      const pdvOrders = (orders || []).filter((o) => o.source === 'pdv' && (o.status as string) !== 'cancelado');
+      const onlineOrders = orders.filter((o) => o.source !== 'pdv' && (o.status as string) !== 'cancelado');
+      const pdvOrders = orders.filter((o) => o.source === 'pdv' && (o.status as string) !== 'cancelado');
 
       const onlineRevenue = onlineOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
       const pdvRevenue = pdvOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0);
 
-      // NF-es saída
-      const { data: nfeSaida } = await supabase
-        .from('nfe_emissions')
-        .select('nfe_number, nfe_key, valor_total, status, emitted_at, modelo, ambiente, tipo')
-        .eq('tipo', 'saida')
-        .gte('created_at', start)
-        .lt('created_at', end);
-
-      // NF-es entrada
-      const { data: nfeEntrada } = await supabase
-        .from('nfe_entrada_pendentes')
-        .select('numero_nfe, chave_nfe, fornecedor_nome, fornecedor_cnpj, valor_total, status, data_emissao')
-        .gte('created_at', start)
-        .lt('created_at', end);
-
-      // Receita acumulada últimos 12 meses (para alíquota efetiva)
-      const { data: orders12 } = await supabase
-        .from('orders')
-        .select('total_amount, status, source, created_at')
-        .gte('created_at', last12Start)
-        .lt('created_at', start)
-        .neq('status', 'cancelado' as any);
-
-      const rbt12 = (orders12 || []).reduce((s, o) => s + Number(o.total_amount || 0), 0);
+      const rbt12 = orders12.reduce((s, o) => s + Number(o.total_amount || 0), 0);
       const rbt12WithCurrent = rbt12 + onlineRevenue + pdvRevenue;
 
       // Calcular DAS (alíquota efetiva)

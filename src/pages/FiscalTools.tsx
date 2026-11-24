@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from "react";
+import { useState, useEffect, useCallback, lazy, Suspense } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/integrations/supabase/client";
@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Calculator, Receipt, Loader2, Settings, TrendingUp, ArrowDownToLine, FileSpreadsheet, Wallet, FileBarChart } from "lucide-react";
 import { Header } from "@/components/Header";
+import type { NfeTabCounts } from "@/lib/nfePagination";
 
 const NFEList = lazy(() =>
   import("@/components/NFEList").then((m) => ({ default: m.NFEList }))
@@ -39,13 +40,6 @@ const FiscalTabFallback = () => (
   </div>
 );
 
-interface Product {
-  id: string;
-  name: string;
-  price: number;
-  cost?: number;
-}
-
 interface FiscalKpis {
   emittedToday: number;
   emittedMonth: number;
@@ -57,14 +51,14 @@ interface FiscalKpis {
 
 export default function FiscalTools() {
   const navigate = useNavigate();
-  const { isAdmin, permissions, loading, signOut } = useAuth();
+  const { isAdmin, permissions, loading } = useAuth();
   const canView = isAdmin || permissions.fiscal;
-  const [products, setProducts] = useState<Product[]>([]);
-  const [loadingProducts, setLoadingProducts] = useState(true);
   const [fiscalSettings, setFiscalSettings] = useState<any>(null);
+  const [nfeSystemEnabled, setNfeSystemEnabled] = useState(false);
   const [kpis, setKpis] = useState<FiscalKpis>({
     emittedToday: 0, emittedMonth: 0, pending: 0, errors: 0, cancelled: 0, totalValueMonth: 0,
   });
+  const [tabCounts, setTabCounts] = useState<NfeTabCounts>({ nfe: 0, nfce: 0, entrada: 0 });
 
   useEffect(() => {
     if (!loading && !canView) {
@@ -72,58 +66,31 @@ export default function FiscalTools() {
     }
   }, [canView, loading, navigate]);
 
-  useEffect(() => {
-    loadProducts();
-    loadFiscalSettings();
-    loadKpis();
+  const loadSummary = useCallback(async () => {
+    try {
+      const { data, error } = await supabase.rpc('get_fiscal_summary');
+      if (error || !data) return;
+      const s = data as Record<string, any>;
+      setKpis({
+        emittedToday: Number(s.emitted_today ?? 0),
+        emittedMonth: Number(s.emitted_month ?? 0),
+        pending: Number(s.pending ?? 0),
+        errors: Number(s.errors ?? 0),
+        cancelled: Number(s.cancelled ?? 0),
+        totalValueMonth: Number(s.total_value_month ?? 0),
+      });
+      setTabCounts({
+        nfe: Number(s.count_nfe ?? 0),
+        nfce: Number(s.count_nfce ?? 0),
+        entrada: Number(s.count_entrada ?? 0),
+      });
+      setNfeSystemEnabled(Boolean(s.nfe_system_enabled));
+    } catch (err) {
+      console.error('Erro ao carregar resumo fiscal:', err);
+    }
   }, []);
 
-  const loadKpis = async () => {
-    try {
-      const { data } = await supabase
-        .from('nfe_emissions')
-        .select('status, emitted_at, valor_total, created_at');
-      if (!data) return;
-      const now = new Date();
-      const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-      const startMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-      let emittedToday = 0, emittedMonth = 0, pending = 0, errors = 0, cancelled = 0, totalValueMonth = 0;
-      data.forEach((e: any) => {
-        const status = (e.status || '').toLowerCase();
-        const emittedAt = e.emitted_at ? new Date(e.emitted_at) : null;
-        if (status === 'authorized' || status === 'autorizado' || status === 'emitida' || status === 'success') {
-          if (emittedAt && emittedAt >= startToday) emittedToday++;
-          if (emittedAt && emittedAt >= startMonth) {
-            emittedMonth++;
-            totalValueMonth += Number(e.valor_total ?? 0);
-          }
-        } else if (status === 'pending' || status === 'processando') pending++;
-        else if (status === 'error' || status === 'erro' || status === 'rejected') errors++;
-        else if (status === 'cancelled' || status === 'cancelado') cancelled++;
-      });
-      setKpis({ emittedToday, emittedMonth, pending, errors, cancelled, totalValueMonth });
-    } catch (err) {
-      console.error('Erro ao carregar KPIs fiscais:', err);
-    }
-  };
-
-  const loadProducts = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('products')
-        .select('id, name, price')
-        .order('name');
-
-      if (error) throw error;
-      setProducts(data || []);
-    } catch (error) {
-      console.error('Erro ao carregar produtos:', error);
-    } finally {
-      setLoadingProducts(false);
-    }
-  };
-
-  const loadFiscalSettings = async () => {
+  const loadFiscalSettings = useCallback(async () => {
     try {
       const { data, error } = await supabase
         .from('fiscal_settings')
@@ -132,17 +99,24 @@ export default function FiscalTools() {
 
       if (error) throw error;
       setFiscalSettings(data);
+      if (data?.nfe_enabled) setNfeSystemEnabled(true);
     } catch (error) {
       console.error('Erro ao carregar configurações fiscais:', error);
     }
-  };
+  }, []);
 
-  const handleExcelImport = (data: any[]) => {
-    console.log('Dados importados do Excel:', data);
-    // Aqui você pode processar e salvar os dados importados
-  };
+  const refreshFiscalHeader = useCallback(() => {
+    loadFiscalSettings();
+    loadSummary();
+  }, [loadFiscalSettings, loadSummary]);
 
-  if (loading || loadingProducts) {
+  useEffect(() => {
+    if (!loading && canView) {
+      refreshFiscalHeader();
+    }
+  }, [loading, canView, refreshFiscalHeader]);
+
+  if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <Loader2 className="w-8 h-8 animate-spin" />
@@ -257,7 +231,12 @@ export default function FiscalTools() {
               </CardHeader>
               <CardContent>
                 <Suspense fallback={<FiscalTabFallback />}>
-                  <NFEList settings={fiscalSettings} onRefresh={loadFiscalSettings} />
+                  <NFEList
+                    settings={fiscalSettings}
+                    systemEnabled={nfeSystemEnabled}
+                    tabCounts={tabCounts}
+                    onRefresh={refreshFiscalHeader}
+                  />
                 </Suspense>
               </CardContent>
             </Card>

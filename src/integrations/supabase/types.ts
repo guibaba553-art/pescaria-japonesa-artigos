@@ -3209,6 +3209,7 @@ export type Database = {
         Args: { p_has_st?: boolean; p_uf_destino: string }
         Returns: string
       }
+      get_fiscal_summary: { Args: never; Returns: Json }
       get_incomplete_sales: {
         Args: { p_limit?: number }
         Returns: {
