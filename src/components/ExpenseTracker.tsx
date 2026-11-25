@@ -850,7 +850,7 @@ export function ExpenseTracker() {
           <IncomeAccountsCards totals={dayAccounts} periodLabel="no dia" />
 
           {/* KPIs do DIA */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-xs uppercase tracking-wider text-muted-foreground">
@@ -885,6 +885,15 @@ export function ExpenseTracker() {
                 </div>
                 <div className="text-xl font-bold text-orange-600 mt-2">{fmtBRL(dayTotals.variable)}</div>
                 <div className="text-[10px] text-muted-foreground mt-1">no dia</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between text-xs uppercase tracking-wider text-muted-foreground">
+                  <span>Saídas</span><TrendingDown className="w-4 h-4" />
+                </div>
+                <div className="text-xl font-bold text-red-600 mt-2">{fmtBRL(dayTotals.total)}</div>
+                <div className="text-[10px] text-muted-foreground mt-1">fixos + variáveis do dia</div>
               </CardContent>
             </Card>
             <Card className={cn(dayTotals.balance >= 0 ? "border-emerald-500/30" : "border-red-500/30")}>
@@ -963,7 +972,7 @@ export function ExpenseTracker() {
         {/* ============ MÊS ============ */}
         <TabsContent value="month" className="space-y-6 mt-4">
           <IncomeAccountsCards totals={monthAccounts} periodLabel="no mês" />
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-xs uppercase tracking-wider text-muted-foreground">
@@ -998,6 +1007,15 @@ export function ExpenseTracker() {
                 </div>
                 <div className="text-xl font-bold text-orange-600 mt-2">{fmtBRL(monthTotals.variable)}</div>
                 <div className="text-[10px] text-muted-foreground mt-1">no mês</div>
+              </CardContent>
+            </Card>
+            <Card>
+              <CardContent className="p-4">
+                <div className="flex items-center justify-between text-xs uppercase tracking-wider text-muted-foreground">
+                  <span>Saídas</span><TrendingDown className="w-4 h-4" />
+                </div>
+                <div className="text-xl font-bold text-red-600 mt-2">{fmtBRL(monthTotals.total)}</div>
+                <div className="text-[10px] text-muted-foreground mt-1">fixos + variáveis do mês</div>
               </CardContent>
             </Card>
             <Card className={cn(monthTotals.balance >= 0 ? "border-emerald-500/30" : "border-red-500/30")}>
