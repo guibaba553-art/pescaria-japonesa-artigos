@@ -10,7 +10,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.emit-nfe]
-verify_jwt = true
+verify_jwt = false
 
 [functions.sync-tga]
 verify_jwt = true

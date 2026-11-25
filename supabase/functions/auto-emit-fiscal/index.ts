@@ -113,7 +113,7 @@ serve(async (req) => {
     if (order.customer_id) {
       const { data: c } = await supabase
         .from('customers')
-        .select('full_name, cpf, cnpj, company_name, inscricao_estadual, cep, street, number, complemento, neighborhood, municipio, uf, preferred_emission_type')
+        .select('full_name, cpf, cnpj, company_name, inscricao_estadual, ie_indicador, cep, street, number, complemento, neighborhood, municipio, uf, preferred_emission_type')
         .eq('id', order.customer_id)
         .maybeSingle();
       if (c) {
@@ -147,6 +147,7 @@ serve(async (req) => {
         full_name: fullCustomer.full_name,
         company_name: fullCustomer.company_name,
         inscricao_estadual: fullCustomer.inscricao_estadual,
+        ie_indicador: fullCustomer.ie_indicador,
         cep: fullCustomer.cep,
         street: fullCustomer.street,
         number: fullCustomer.number,

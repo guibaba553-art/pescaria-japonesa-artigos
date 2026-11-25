@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { resolveDestinatarioIE } from "../_shared/nfeDestinatarioIE.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -231,6 +232,7 @@ serve(async (req) => {
     let destCpf = '';
     let destCnpj = '';
     let destIE = '';
+    let destIEIndicador: string | null = null;
     const addr = parseAddress(order.shipping_address);
 
     // Helper: trata "00000000" e strings vazias como ausente
@@ -244,6 +246,7 @@ serve(async (req) => {
       destCpf = cleanDoc(manualCustomer.cpf);
       destCnpj = cleanDoc(manualCustomer.cnpj);
       destIE = (manualCustomer.inscricao_estadual || '').trim();
+      destIEIndicador = manualCustomer.ie_indicador != null ? String(manualCustomer.ie_indicador).trim() : null;
       if (!isBlank(manualCustomer.street)) addr.logradouro = manualCustomer.street;
       if (!isBlank(manualCustomer.number)) addr.numero = manualCustomer.number;
       if (!isBlank(manualCustomer.complemento)) addr.complemento = manualCustomer.complemento;
@@ -269,7 +272,7 @@ serve(async (req) => {
       if (order.customer_id) {
         const { data: cust } = await supabase
           .from('customers')
-          .select('full_name, company_name, cpf, cnpj, inscricao_estadual, cep, street, number, neighborhood, municipio, uf, complemento')
+          .select('full_name, company_name, cpf, cnpj, inscricao_estadual, ie_indicador, cep, street, number, neighborhood, municipio, uf, complemento')
           .eq('id', order.customer_id)
           .maybeSingle();
         if (cust) {
@@ -277,6 +280,7 @@ serve(async (req) => {
           destCpf = cleanDoc(cust.cpf);
           destCnpj = cleanDoc(cust.cnpj);
           destIE = (cust.inscricao_estadual || '').trim();
+          destIEIndicador = cust.ie_indicador != null ? String(cust.ie_indicador).trim() : null;
           if (isBlank(addr.logradouro) && !isBlank(cust.street)) addr.logradouro = cust.street!;
           if (isBlank(addr.numero) && !isBlank(cust.number)) addr.numero = cust.number!;
           if (isBlank(addr.bairro) && !isBlank(cust.neighborhood)) addr.bairro = cust.neighborhood!;
@@ -547,16 +551,13 @@ serve(async (req) => {
       municipio_destinatario: addr.municipio,
       uf_destinatario: addr.uf,
       cep_destinatario: addr.cep,
-      // Indicador IE: 1=Contribuinte (com IE), 2=Isento (PJ sem IE), 9=Não contribuinte (PF)
-      indicador_inscricao_estadual_destinatario: (() => {
-        if (!hasCnpj) return 9;
-        const ieDigits = (destIE || '').replace(/\D/g, '');
-        return ieDigits.length > 0 ? 1 : 2;
-      })(),
-      ...((() => {
-        const ieDigits = (destIE || '').replace(/\D/g, '');
-        return hasCnpj && ieDigits.length > 0 ? { inscricao_estadual_destinatario: ieDigits } : {};
-      })()),
+      // Indicador IE: respeita cadastro do cliente e evita indIEDest=2 em UFs que rejeitam (SEFAZ 805)
+      ...resolveDestinatarioIE({
+        hasCnpj,
+        ie: destIE,
+        ieIndicador: destIEIndicador,
+        uf: addr.uf,
+      }),
 
 
       presenca_comprador: 2,    // operação não presencial — internet

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { resolveDestinatarioIE } from "../_shared/nfeDestinatarioIE.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -184,10 +185,15 @@ serve(async (req) => {
     } else if (dest.tipo === 'cnpj') {
       if (docDest.length !== 14) throw new Error('CNPJ do destinatário inválido');
       destBlock.cnpj_destinatario = docDest;
-      destBlock.indicador_inscricao_estadual_destinatario = dest.indicador_ie ?? (dest.inscricao_estadual ? 1 : 9);
-      if (dest.inscricao_estadual && (dest.indicador_ie ?? 1) === 1) {
-        destBlock.inscricao_estadual_destinatario = dest.inscricao_estadual.replace(/\D/g, '');
-      }
+      Object.assign(
+        destBlock,
+        resolveDestinatarioIE({
+          hasCnpj: true,
+          ie: dest.inscricao_estadual,
+          ieIndicador: dest.indicador_ie,
+          uf: dest.uf,
+        }),
+      );
     } else {
       // consumidor não identificado — só permitido se não for devolução/complementar
       destBlock.indicador_inscricao_estadual_destinatario = 9;
