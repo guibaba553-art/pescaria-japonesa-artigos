@@ -1,5 +1,7 @@
 # Roadmap
 
+- [x] Exibir imagem de recesso e aviso de retirada a partir de 28/12/2026, com encerramento automático no horário de Sinop; quatro testes de datas passaram e imagem/fechamento conferidos no computador e celular.
+
 - [x] Impedir exclusão de produtos/variações que apague itens vendidos ou movimentações de estoque — proteções e vínculos restritivos confirmados no banco
 - [x] Corrigir total da triagem e validar a proteção do histórico — 29 testes passaram; pedido conferido na tela com R$ 322,21 e triagem bloqueada sem itens
 - [ ] Recuperar itens apagados dos pedidos AZURA — depende de comprovante que confirme o item original

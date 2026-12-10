@@ -7,6 +7,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-route
 import Index from "./pages/Index"; // landing — keep eager for fast first paint
 import { PageViewTracker } from "./components/PageViewTracker";
 import CookieBanner from "./components/CookieBanner";
+import { HolidayNotice } from "./components/HolidayNotice";
 import { MobileBottomNav } from "./components/MobileBottomNav";
 import { AuthProvider } from "./hooks/useAuth";
 import { CartProvider } from "./hooks/useCart";
@@ -83,6 +84,7 @@ const App = () => (
           <CartProvider>
             <PageViewTracker />
             <ScrollToTop />
+            <HolidayNotice />
             <Suspense fallback={<RouteFallback />}>
               <Routes>
                 <Route path="/" element={<Index />} />

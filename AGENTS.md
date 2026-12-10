@@ -65,6 +65,8 @@ Every implementation or bugfix starts with a failing test, then the fix. No exce
 
 ## File conventions
 
+- Temporary storefront notices use a pure, tested expiry helper with the store timezone and a shared shell component; expiry must also update already-open tabs.
+
 - `@/` = `src/` (Vite + Vitest alias)
 - Tests: `__tests__/Foo.test.ts` adjacent to `Foo.ts` — one test file per source module, no catch-alls
 - Pages: `export default function` (required by `React.lazy`)
