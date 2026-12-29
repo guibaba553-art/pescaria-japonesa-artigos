@@ -1624,6 +1624,11 @@ export type Database = {
           created_at: string
           customer_id: string | null
           delivery_type: string
+          guest_access_token_hash: string | null
+          guest_asaas_customer_id: string | null
+          guest_cpf: string | null
+          guest_name: string | null
+          guest_phone: string | null
           id: string
           idempotency_key: string | null
           installments: number
@@ -1667,7 +1672,7 @@ export type Database = {
           total_amount: number
           tracking_code: string | null
           updated_at: string
-          user_id: string
+          user_id: string | null
         }
         ComputedFields: never
         Insert: {
@@ -1682,6 +1687,11 @@ export type Database = {
           created_at?: string
           customer_id?: string | null
           delivery_type?: string
+          guest_access_token_hash?: string | null
+          guest_asaas_customer_id?: string | null
+          guest_cpf?: string | null
+          guest_name?: string | null
+          guest_phone?: string | null
           id?: string
           idempotency_key?: string | null
           installments?: number
@@ -1725,7 +1735,7 @@ export type Database = {
           total_amount: number
           tracking_code?: string | null
           updated_at?: string
-          user_id: string
+          user_id?: string | null
         }
         Update: {
           asaas_installment_id?: string | null
@@ -1739,6 +1749,11 @@ export type Database = {
           created_at?: string
           customer_id?: string | null
           delivery_type?: string
+          guest_access_token_hash?: string | null
+          guest_asaas_customer_id?: string | null
+          guest_cpf?: string | null
+          guest_name?: string | null
+          guest_phone?: string | null
           id?: string
           idempotency_key?: string | null
           installments?: number
@@ -1782,7 +1797,7 @@ export type Database = {
           total_amount?: number
           tracking_code?: string | null
           updated_at?: string
-          user_id?: string
+          user_id?: string | null
         }
         Relationships: [
           {
@@ -3240,6 +3255,15 @@ export type Database = {
         Returns: boolean
       }
       consume_promo_limits: { Args: { p_items: Json }; Returns: undefined }
+      create_guest_order: {
+        Args: {
+          p_customer: Json
+          p_items: Json
+          p_order: Json
+          p_token_hash: string
+        }
+        Returns: Json
+      }
       create_pdv_sale: {
         Args: {
           p_cash_exchange?: Json

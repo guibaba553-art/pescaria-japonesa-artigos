@@ -96,3 +96,61 @@ export async function findOrCreateCustomer(
 
   return { id: customer.id, created: true };
 }
+
+/** Cliente Asaas de um pedido de visitante, sem criar conta na loja. */
+export async function findOrCreateGuestCustomer(
+  supabase: ReturnType<typeof createClient>,
+  orderId: string,
+  data: CustomerData,
+  asaasApiKey: string,
+  asaasEnv: string = 'sandbox',
+): Promise<AsaasCustomerResult> {
+  const baseUrl = asaasEnv === 'production'
+    ? 'https://api.asaas.com'
+    : 'https://api-sandbox.asaas.com';
+  const headers: Record<string, string> = {
+    'access_token': asaasApiKey,
+    'Content-Type': 'application/json',
+    'User-Agent': 'JapasPesca/1.0.0',
+  };
+
+  const { data: order } = await supabase
+    .from('orders')
+    .select('guest_asaas_customer_id')
+    .eq('id', orderId)
+    .maybeSingle();
+
+  if (order?.guest_asaas_customer_id) {
+    const existingResponse = await fetch(
+      `${baseUrl}/v3/customers/${order.guest_asaas_customer_id}`,
+      { headers },
+    );
+    if (existingResponse.ok) {
+      const existing = await existingResponse.json();
+      return { id: existing.id, created: false };
+    }
+  }
+
+  const response = await fetch(`${baseUrl}/v3/customers`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify({
+      name: data.name,
+      cpfCnpj: data.cpfCnpj,
+      email: data.email,
+      phone: data.phone,
+      notificationDisabled: true,
+    }),
+  });
+  const customer = await response.json();
+  if (!response.ok) {
+    const errorMsg = customer?.errors?.[0]?.description || 'Erro desconhecido';
+    throw new Error(`Erro ao criar customer Asaas: ${errorMsg}`);
+  }
+
+  await supabase
+    .from('orders')
+    .update({ guest_asaas_customer_id: customer.id })
+    .eq('id', orderId);
+  return { id: customer.id, created: true };
+}

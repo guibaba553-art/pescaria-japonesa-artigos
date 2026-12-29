@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
+import { isGuestOrderAuthorized } from '../_shared/guestAccess.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -12,10 +13,10 @@ export async function handleRequest(req: Request): Promise<Response> {
   }
 
   try {
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader) {
-      return new Response(JSON.stringify({ error: 'Authentication required' }), {
-        status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    const { orderId, guestToken } = await req.json();
+    if (!orderId || typeof orderId !== 'string') {
+      return new Response(JSON.stringify({ error: 'orderId required' }), {
+        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });
     }
 
@@ -25,25 +26,28 @@ export async function handleRequest(req: Request): Promise<Response> {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
-    const token = authHeader.replace('Bearer ', '');
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-    if (authError || !user) {
-      return new Response(JSON.stringify({ error: 'Invalid auth' }), {
-        status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
-    }
-
-    const { orderId } = await req.json();
-    if (!orderId || typeof orderId !== 'string') {
-      return new Response(JSON.stringify({ error: 'orderId required' }), {
-        status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
-      });
+    let user: { id: string } | null = null;
+    if (!guestToken) {
+      const authHeader = req.headers.get('Authorization');
+      if (!authHeader) {
+        return new Response(JSON.stringify({ error: 'Authentication required' }), {
+          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const token = authHeader.replace('Bearer ', '');
+      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser(token);
+      if (authError || !authUser) {
+        return new Response(JSON.stringify({ error: 'Invalid auth' }), {
+          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      user = authUser;
     }
 
     // Verify ownership and current status
     const { data: order, error: orderErr } = await supabase
       .from('orders')
-      .select('id, user_id, status')
+      .select('id, user_id, status, guest_access_token_hash')
       .eq('id', orderId)
       .single();
 
@@ -53,7 +57,13 @@ export async function handleRequest(req: Request): Promise<Response> {
       });
     }
 
-    if (order.user_id !== user.id) {
+    if (guestToken) {
+      if (!(await isGuestOrderAuthorized(order, guestToken))) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    } else if (order.user_id !== user!.id) {
       return new Response(JSON.stringify({ error: 'Unauthorized' }), {
         status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
       });

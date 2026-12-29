@@ -15,6 +15,9 @@ interface PixPaymentDialogProps {
   ticketUrl?: string;
   expiresAt?: string;
   orderId: string;
+  guestToken?: string;
+  /** null mantém o visitante na confirmação da compra rápida */
+  redirectTo?: string | null;
   gateway?: 'mercadopago' | 'asaas';
   onRefreshPix?: () => void;
   onPaymentConfirmed?: () => void;
@@ -28,6 +31,8 @@ export function PixPaymentDialog({
   ticketUrl,
   expiresAt,
   orderId,
+  guestToken,
+  redirectTo = '/conta',
   gateway = 'mercadopago',
   onRefreshPix,
   onPaymentConfirmed,
@@ -75,7 +80,7 @@ export function PixPaymentDialog({
 
     try {
       const { data: result, error } = await supabase.functions.invoke('verify-payment', {
-        body: { orderId, gateway },
+        body: { orderId, gateway, guestToken },
       });
 
       if (error) {
@@ -98,7 +103,7 @@ export function PixPaymentDialog({
 
         setTimeout(() => {
           onOpenChange(false);
-          navigate('/conta');
+          if (redirectTo) navigate(redirectTo);
         }, 2000);
       } else {
         setIsChecking(false);
@@ -107,7 +112,7 @@ export function PixPaymentDialog({
       console.error('Erro ao verificar pagamento:', err);
       setIsChecking(false);
     }
-  }, [open, orderId, isPaid, hasNotified, gateway, onOpenChange, navigate, toast]);
+  }, [open, orderId, isPaid, hasNotified, gateway, guestToken, redirectTo, onOpenChange, navigate, onPaymentConfirmed]);
 
   useEffect(() => {
     if (!open || !orderId || isPaid) return;

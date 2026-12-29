@@ -165,7 +165,9 @@ interface Order {
   shipping_cost: number;
   status: 'aguardando_pagamento' | 'em_preparo' | 'aguardando_envio' | 'enviado' | 'entregado' | 'retirado' | 'pronto_retirada' | 'cancelado' | 'devolucao_solicitada' | 'devolvido' | 'reembolsado';
   created_at: string;
-  user_id: string;
+  user_id: string | null;
+  guest_name?: string | null;
+  guest_cpf?: string | null;
   shipping_cep: string;
   delivery_type: 'delivery' | 'pickup';
   source?: 'site' | 'pdv';
@@ -184,6 +186,14 @@ interface Order {
   refunded_amount?: number;
   cancellation_reason?: string;
   asaas_invoice_number?: string | null;
+}
+
+function getOrderCustomer(order: Order, profiles: Record<string, { name: string; cpf: string }>) {
+  const profile = order.user_id ? profiles[order.user_id] : undefined;
+  return {
+    name: order.guest_name || profile?.name || 'Cliente visitante',
+    cpf: order.guest_cpf || profile?.cpf || 'Não informado',
+  };
 }
 
 interface Profile {
@@ -428,8 +438,9 @@ const OrdersTable = ({
     return orders.filter(o => {
       if (cutoff && new Date(o.created_at) < cutoff) return false;
       if (!q) return true;
-      const customerName = (profiles[o.user_id]?.name || '').toLowerCase();
-      const cpf = (profiles[o.user_id]?.cpf || '').toLowerCase();
+      const customer = getOrderCustomer(o, profiles);
+      const customerName = customer.name.toLowerCase();
+      const cpf = customer.cpf.toLowerCase();
       const idShort = o.id.slice(0, 8).toLowerCase();
       return (
         customerName.includes(q) ||
@@ -526,8 +537,9 @@ const OrdersTable = ({
     const cfg = statusConfig[order.status];
     const StatusIcon = cfg.icon;
     const nextStatus = getNextStatus(order.status, order.delivery_type);
-    const customerName = profiles[order.user_id]?.name || 'Carregando...';
-    const customerCpf = profiles[order.user_id]?.cpf || 'N/A';
+    const customer = getOrderCustomer(order, profiles);
+    const customerName = customer.name;
+    const customerCpf = customer.cpf;
     const gwLabel = order.payment_gateway === 'asaas' ? 'Asaas' : order.payment_gateway === 'mercadopago' ? 'Mercado Pago' : order.payment_gateway || '';
     const methodLabel = order.payment_method === 'pix' ? 'PIX' : order.payment_method === 'credit_card' ? 'Cartão de Crédito' : order.payment_method === 'debit_card' ? 'Cartão de Débito' : order.card_brand ? 'Cartão de Crédito' : order.qr_code_base64 ? 'PIX' : order.payment_method || '';
 
@@ -1531,8 +1543,8 @@ function CancelledOrdersView({
             <CancelledOrderCard
               key={order.id}
               order={order}
-              customerName={profiles[order.user_id]?.name || 'Carregando...'}
-              customerCpf={profiles[order.user_id]?.cpf || 'N/A'}
+              customerName={getOrderCustomer(order, profiles).name}
+              customerCpf={getOrderCustomer(order, profiles).cpf}
               isExpanded={expandedOrders.has(order.id)}
               onToggleExpand={() => handleToggleExpand(order.id)}
               onRefund={handleRefund}
@@ -1877,7 +1889,7 @@ export function OrdersManagement() {
       });
 
       // Buscar perfis dos usuários
-      const userIds = [...new Set(ordersData?.map(o => o.user_id) || [])];
+      const userIds = [...new Set((ordersData?.map(o => o.user_id) || []).filter((id): id is string => Boolean(id)))];
       let profilesData: Array<{ id: string; full_name: string | null; cpf: string | null }> | null = null;
 
       if (userIds.length > 0) {

@@ -3,6 +3,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
 import { z } from 'https://deno.land/x/zod@v3.22.4/mod.ts';
 import { handlePaymentConfirmed } from '../_shared/stockHandler.ts';
+import { isGuestOrderAuthorized } from '../_shared/guestAccess.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -12,6 +13,7 @@ const corsHeaders = {
 const requestSchema = z.object({
   orderId: z.string().uuid('Invalid order ID format'),
   gateway: z.enum(['mercadopago', 'asaas']).optional().default('mercadopago'),
+  guestToken: z.string().min(32).optional(),
 });
 
 // Mapeamento de status Asaas para o formato interno
@@ -63,28 +65,24 @@ serve(async (req) => {
     const { orderId, gateway } = validationResult.data;
     console.log(`Verificando pagamento para pedido: ${orderId} (gateway: ${gateway})`);
     
-    // Authenticate user
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader) {
-      console.error('Missing Authorization header');
-      return new Response(
-        JSON.stringify({ error: 'Unauthorized' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Create client with user's token for authorization checks
-    const userToken = authHeader.replace('Bearer ', '');
-    const supabaseUser = createClient(supabaseUrl, supabaseServiceKey);
-    
-    const { data: { user }, error: authError } = await supabaseUser.auth.getUser(userToken);
-    
-    if (authError || !user) {
-      console.error('Invalid token:', authError);
-      return new Response(
-        JSON.stringify({ error: 'Invalid token' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    const guestToken = validationResult.data.guestToken;
+    let user: { id: string } | null = null;
+    if (!guestToken) {
+      const authHeader = req.headers.get('Authorization');
+      if (!authHeader) {
+        return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const userToken = authHeader.replace('Bearer ', '');
+      const supabaseUser = createClient(supabaseUrl, supabaseServiceKey);
+      const { data: { user: authUser }, error: authError } = await supabaseUser.auth.getUser(userToken);
+      if (authError || !authUser) {
+        return new Response(JSON.stringify({ error: 'Invalid token' }), {
+          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      user = authUser;
     }
 
     // Use service role client for operations
@@ -93,7 +91,7 @@ serve(async (req) => {
     // Buscar o pedido e verificar autorização
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, payment_id, status, user_id, payment_gateway, asaas_payment_id')
+      .select('id, payment_id, status, user_id, payment_gateway, asaas_payment_id, guest_access_token_hash')
       .eq('id', orderId)
       .single();
 
@@ -105,20 +103,23 @@ serve(async (req) => {
       );
     }
 
-    // Check authorization: user must own the order OR be admin/employee
-    const { data: roles } = await supabase
-      .from('user_roles')
-      .select('role')
-      .eq('user_id', user.id);
-
-    const isAdmin = roles?.some(r => r.role === 'admin' || r.role === 'employee');
-    
-    if (!isAdmin && order.user_id !== user.id) {
-      console.error('User not authorized to access this order');
-      return new Response(
-        JSON.stringify({ error: 'Forbidden: You do not have permission to access this order' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-      );
+    if (guestToken) {
+      if (!(await isGuestOrderAuthorized(order, guestToken))) {
+        return new Response(JSON.stringify({ error: 'Forbidden: You do not have permission to access this order' }), {
+          status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    } else {
+      const { data: roles } = await supabase
+        .from('user_roles')
+        .select('role')
+        .eq('user_id', user!.id);
+      const isAdmin = roles?.some(r => r.role === 'admin' || r.role === 'employee');
+      if (!isAdmin && order.user_id !== user!.id) {
+        return new Response(JSON.stringify({ error: 'Forbidden: You do not have permission to access this order' }), {
+          status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
     }
 
     let paymentStatus: string;

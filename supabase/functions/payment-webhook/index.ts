@@ -148,7 +148,7 @@ serve(async (req) => {
         // Buscar o pedido pelo payment_id
         const { data: order, error: orderError } = await supabase
           .from('orders')
-          .select('id, status, total_amount, shipping_cost, shipping_address, delivery_type, user_id')
+          .select('id, status, total_amount, shipping_cost, shipping_address, delivery_type, user_id, source, shipping_service_id, shipping_label_order_id')
           .eq('payment_id', paymentId.toString())
           .maybeSingle();
 
@@ -190,6 +190,8 @@ serve(async (req) => {
 
         // Subtrair estoque após pagamento aprovado via shared handler
         const stockResult = await handlePaymentConfirmed(supabase, supabaseUrl, supabaseKey, order.id);
+        const stockFailed = !stockResult.stockSuccess;
+        const stockFailureDetails = stockResult.stockErrors;
 
         // Emissão fiscal automática (site com retirada) — só se o estoque foi baixado (sem estorno)
         if (stockResult.stockSuccess && !alreadyProcessed) {
@@ -240,8 +242,11 @@ serve(async (req) => {
               console.error('[payment-webhook] Erro ao cancelar pedido:', cancelErr);
             }
 
-            // 4) E-mail ao cliente avisando do estorno
+            // 4) E-mail ao cliente avisando do estorno (somente contas com e-mail)
             try {
+              if (!order.user_id) {
+                console.log(`[payment-webhook] Pedido de visitante ${order.id}: sem e-mail de conta para estorno`);
+              } else {
               const { data: { user: userInfo } } = await supabase.auth.admin.getUserById(order.user_id);
               const recipientEmail = userInfo?.email;
               if (recipientEmail) {
@@ -265,6 +270,7 @@ serve(async (req) => {
                   },
                 });
                 console.log(`[payment-webhook] Email de estorno enviado para ${recipientEmail}`);
+              }
               }
             } catch (emailErr) {
               console.error('[payment-webhook] Erro ao enviar email de estorno:', emailErr);
@@ -354,14 +360,15 @@ serve(async (req) => {
               .limit(1)
               .maybeSingle();
 
-            // Buscar nome do cliente e e-mail
-            const { data: profile } = await supabase
+            // Buscar nome e e-mail apenas para pedidos ligados a uma conta.
+            const { data: profile } = order.user_id ? await supabase
               .from('profiles')
               .select('full_name')
               .eq('id', order.user_id)
-              .maybeSingle();
-
-            const { data: { user: userInfo } } = await supabase.auth.admin.getUserById(order.user_id);
+              .maybeSingle() : { data: null };
+            const { data: { user: userInfo } } = order.user_id
+              ? await supabase.auth.admin.getUserById(order.user_id)
+              : { data: { user: null } };
             const recipientEmail = userInfo?.email;
 
             if (recipientEmail) {

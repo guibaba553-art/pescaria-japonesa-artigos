@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
-import { findOrCreateCustomer } from '../_shared/asaasCustomer.ts';
+import { findOrCreateCustomer, findOrCreateGuestCustomer } from '../_shared/asaasCustomer.ts';
+import { getGuestCustomerData, isGuestOrderAuthorized } from '../_shared/guestAccess.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -18,32 +19,30 @@ export async function handleRequest(req: Request): Promise<Response> {
   }, 30_000);
 
   try {
-    // ── Authentication ──────────────────────────────────────────────────────
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader) {
-      return new Response(
-        JSON.stringify({ error: 'Authentication required' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
-    }
-
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
     const supabase = createClient(supabaseUrl, supabaseKey, { auth: { autoRefreshToken: false, persistSession: false } });
 
-    const token = authHeader.replace('Bearer ', '');
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-
-    if (authError || !user) {
-      return new Response(
-        JSON.stringify({ error: 'Invalid authentication' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
+    const { orderId, guestToken } = await req.json();
+    let user: { id: string; email?: string | null } | null = null;
+    if (!guestToken) {
+      const authHeader = req.headers.get('Authorization');
+      if (!authHeader) {
+        return new Response(JSON.stringify({ error: 'Authentication required' }), {
+          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const token = authHeader.replace('Bearer ', '');
+      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser(token);
+      if (authError || !authUser) {
+        return new Response(JSON.stringify({ error: 'Invalid authentication' }), {
+          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      user = authUser;
     }
 
     // ── Parse request body ──────────────────────────────────────────────────
-    const { orderId } = await req.json();
-
     if (!orderId) {
       return new Response(
         JSON.stringify({ error: 'Missing required field: orderId' }),
@@ -54,7 +53,7 @@ export async function handleRequest(req: Request): Promise<Response> {
     // ── Validate order ownership ────────────────────────────────────────────
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, user_id, status, total_amount, asaas_payment_id, payment_id, pix_attempts, delivery_type, shipping_service_id, shipping_cost')
+      .select('id, user_id, status, total_amount, asaas_payment_id, payment_id, pix_attempts, delivery_type, shipping_service_id, shipping_cost, customer_id, guest_name, guest_cpf, guest_phone, guest_access_token_hash')
       .eq('id', orderId)
       .single();
 
@@ -65,11 +64,17 @@ export async function handleRequest(req: Request): Promise<Response> {
       );
     }
 
-    if (order.user_id !== user.id) {
-      return new Response(
-        JSON.stringify({ error: 'Acesso não autorizado a este pedido' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
+    const isGuest = !!guestToken;
+    if (isGuest) {
+      if (!(await isGuestOrderAuthorized(order, guestToken))) {
+        return new Response(JSON.stringify({ error: 'Acesso não autorizado a este pedido' }), {
+          status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    } else if (order.user_id !== user!.id) {
+      return new Response(JSON.stringify({ error: 'Acesso não autorizado a este pedido' }), {
+        status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     // ── P28: Check pix_attempts limit ───────────────────────────────────────
@@ -120,35 +125,28 @@ export async function handleRequest(req: Request): Promise<Response> {
       'User-Agent': 'JapasPesca/1.0.0',
     };
 
-    // ── Fetch user profile data for Asaas customer ──────────────────────────
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('full_name, cpf, phone')
-      .eq('id', user.id)
-      .single();
+    const customerData = isGuest
+      ? await getGuestCustomerData(supabase, order)
+      : await (async () => {
+        const { data: profile, error: profileError } = await supabase
+          .from('profiles')
+          .select('full_name, cpf, phone')
+          .eq('id', user!.id)
+          .single();
+        if (profileError || !profile) {
+          throw new Error('Perfil do usuário não encontrado');
+        }
+        return {
+          name: profile.full_name || user!.email || 'Cliente',
+          email: user!.email || '',
+          cpfCnpj: profile.cpf || '',
+          phone: profile.phone || '',
+        };
+      })();
 
-    if (profileError || !profile) {
-      return new Response(
-        JSON.stringify({ error: 'Perfil do usuário não encontrado' }),
-        { status: 404, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
-    }
-
-    const customerData = {
-      name: profile.full_name || user.email || 'Cliente',
-      email: user.email || '',
-      cpfCnpj: profile.cpf || '',
-      phone: profile.phone || '',
-    };
-
-    // ── Find or create Asaas customer ───────────────────────────────────────
-    const customer = await findOrCreateCustomer(
-      supabase,
-      user.id,
-      customerData,
-      asaasApiKey,
-      asaasEnv,
-    );
+    const customer = isGuest
+      ? await findOrCreateGuestCustomer(supabase, orderId, customerData, asaasApiKey, asaasEnv)
+      : await findOrCreateCustomer(supabase, user!.id, customerData, asaasApiKey, asaasEnv);
 
     // ── Build PIX payment payload ───────────────────────────────────────────
     // dueDate = tomorrow to give some buffer

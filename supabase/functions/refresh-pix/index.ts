@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
-import { findOrCreateCustomer } from '../_shared/asaasCustomer.ts';
+import { findOrCreateCustomer, findOrCreateGuestCustomer } from '../_shared/asaasCustomer.ts';
+import { getGuestCustomerData, isGuestOrderAuthorized } from '../_shared/guestAccess.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -17,32 +18,32 @@ serve(async (req) => {
   }, 30_000);
 
   try {
-    // ── Authentication ──────────────────────────────────────────────────────
-    const authHeader = req.headers.get('Authorization');
-    if (!authHeader) {
-      return new Response(
-        JSON.stringify({ error: 'Authentication required' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
-    }
-
     const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
-    const supabase = createClient(supabaseUrl, supabaseKey);
+    const supabase = createClient(supabaseUrl, supabaseKey, {
+      auth: { autoRefreshToken: false, persistSession: false },
+    });
 
-    const token = authHeader.replace('Bearer ', '');
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-
-    if (authError || !user) {
-      return new Response(
-        JSON.stringify({ error: 'Invalid authentication' }),
-        { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
+    const { orderId, guestToken } = await req.json();
+    let user: { id: string; email?: string | null } | null = null;
+    if (!guestToken) {
+      const authHeader = req.headers.get('Authorization');
+      if (!authHeader) {
+        return new Response(JSON.stringify({ error: 'Authentication required' }), {
+          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      const token = authHeader.replace('Bearer ', '');
+      const { data: { user: authUser }, error: authError } = await supabase.auth.getUser(token);
+      if (authError || !authUser) {
+        return new Response(JSON.stringify({ error: 'Invalid authentication' }), {
+          status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+      user = authUser;
     }
 
     // ── Parse request body ──────────────────────────────────────────────────
-    const { orderId } = await req.json();
-
     if (!orderId) {
       return new Response(
         JSON.stringify({ error: 'Missing required field: orderId' }),
@@ -53,7 +54,7 @@ serve(async (req) => {
     // ── Fetch order with payment fields ─────────────────────────────────────
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, user_id, status, total_amount, payment_gateway, asaas_payment_id, payment_id, qr_code, qr_code_base64, pix_expiration, pix_attempts')
+      .select('id, user_id, status, total_amount, payment_gateway, asaas_payment_id, payment_id, qr_code, qr_code_base64, pix_expiration, pix_attempts, customer_id, guest_name, guest_cpf, guest_phone, guest_access_token_hash')
       .eq('id', orderId)
       .single();
 
@@ -65,11 +66,17 @@ serve(async (req) => {
     }
 
     // ── Order ownership validation ──────────────────────────────────────────
-    if (order.user_id !== user.id) {
-      return new Response(
-        JSON.stringify({ error: 'Acesso não autorizado a este pedido' }),
-        { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-      );
+    const isGuest = !!guestToken;
+    if (isGuest) {
+      if (!(await isGuestOrderAuthorized(order, guestToken))) {
+        return new Response(JSON.stringify({ error: 'Acesso não autorizado a este pedido' }), {
+          status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
+      }
+    } else if (order.user_id !== user!.id) {
+      return new Response(JSON.stringify({ error: 'Acesso não autorizado a este pedido' }), {
+        status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
     }
 
     // ── P28: Check pix_attempts limit ───────────────────────────────────────
@@ -113,31 +120,25 @@ serve(async (req) => {
       brCodeBase64: string;
       expiresAt: string;
     }> {
-      // Fetch user profile for Asaas customer
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('full_name, cpf, phone')
-        .eq('id', currentUser.id)
-        .single();
-
-      if (profileError || !profile) {
-        throw new Error('Perfil do usuário não encontrado');
-      }
-
-      const customerData = {
-        name: profile.full_name || currentUser.email || 'Cliente',
-        email: currentUser.email || '',
-        cpfCnpj: profile.cpf || '',
-        phone: profile.phone || '',
-      };
-
-      const customer = await findOrCreateCustomer(
-        supabase,
-        currentUser.id,
-        customerData,
-        asaasApiKey,
-        asaasEnv,
-      );
+      const customerData = isGuest
+        ? await getGuestCustomerData(supabase, currentOrder)
+        : await (async () => {
+          const { data: profile, error: profileError } = await supabase
+            .from('profiles')
+            .select('full_name, cpf, phone')
+            .eq('id', currentUser!.id)
+            .single();
+          if (profileError || !profile) throw new Error('Perfil do usuário não encontrado');
+          return {
+            name: profile.full_name || currentUser!.email || 'Cliente',
+            email: currentUser!.email || '',
+            cpfCnpj: profile.cpf || '',
+            phone: profile.phone || '',
+          };
+        })();
+      const customer = isGuest
+        ? await findOrCreateGuestCustomer(supabase, orderId, customerData, asaasApiKey, asaasEnv)
+        : await findOrCreateCustomer(supabase, currentUser!.id, customerData, asaasApiKey, asaasEnv);
 
       // dueDate = tomorrow to give some buffer
       const tomorrow = new Date();
@@ -216,16 +217,21 @@ serve(async (req) => {
         throw new Error('MERCADO_PAGO_ACCESS_TOKEN não configurada');
       }
 
-      // Fetch user profile for customer info
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('full_name, cpf')
-        .eq('id', currentUser.id)
-        .single();
-
-      if (profileError || !profile) {
-        throw new Error('Perfil do usuário não encontrado');
-      }
+      const customerData = isGuest
+        ? await getGuestCustomerData(supabase, currentOrder)
+        : await (async () => {
+          const { data: profile, error: profileError } = await supabase
+            .from('profiles')
+            .select('full_name, cpf')
+            .eq('id', currentUser!.id)
+            .single();
+          if (profileError || !profile) throw new Error('Perfil do usuário não encontrado');
+          return {
+            name: profile.full_name || 'Cliente',
+            email: currentUser!.email || '',
+            cpfCnpj: profile.cpf || '',
+          };
+        })();
 
       const idempotencyKey = crypto.randomUUID();
 
@@ -234,12 +240,12 @@ serve(async (req) => {
         description: `Pedido ${orderId}`,
         payment_method_id: 'pix',
         payer: {
-          email: currentUser.email || '',
-          first_name: (profile.full_name || 'Cliente').split(' ')[0],
-          last_name: (profile.full_name || 'Cliente').split(' ').slice(1).join(' ') || 'Cliente',
+          email: customerData.email,
+          first_name: customerData.name.split(' ')[0],
+          last_name: customerData.name.split(' ').slice(1).join(' ') || 'Cliente',
           identification: {
             type: 'CPF',
-            number: profile.cpf || '',
+            number: customerData.cpfCnpj || '',
           },
         },
       };

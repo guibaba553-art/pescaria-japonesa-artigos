@@ -3,7 +3,8 @@
 
 import { triggerAutoFiscal } from './triggerAutoFiscal.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.3';
-import { findOrCreateCustomer } from './asaasCustomer.ts';
+import { findOrCreateCustomer, findOrCreateGuestCustomer } from './asaasCustomer.ts';
+import { getGuestCustomerData, isGuestOrderAuthorized } from './guestAccess.ts';
 import { validateCreditCardFields } from './cardValidation.ts';
 import { handlePaymentConfirmed } from './stockHandler.ts';
 
@@ -36,6 +37,7 @@ export interface PaymentBody {
     mobilePhone?: string;
   };
   creditCardToken?: string;
+  guestToken?: string;
 }
 
 export interface PaymentConfig {
@@ -51,28 +53,30 @@ export async function processAsaasCreditCardPayment(
   body: PaymentBody,
   config: PaymentConfig,
 ): Promise<Response> {
-  // ── Authentication ──────────────────────────────────────────────────────
-  const authHeader = req.headers.get('Authorization');
-  if (!authHeader) {
-    return new Response(
-      JSON.stringify({ error: 'Authentication required' }),
-      { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-    );
-  }
-
   const supabaseUrl = Deno.env.get('SUPABASE_URL')!;
   const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
   const supabase = createClient(supabaseUrl, supabaseKey, {
     auth: { autoRefreshToken: false, persistSession: false },
   });
 
-  const token = authHeader.replace('Bearer ', '');
-  const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-  if (authError || !user) {
-    return new Response(
-      JSON.stringify({ error: 'Invalid authentication' }),
-      { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-    );
+
+  const guestToken = body.guestToken;
+  let user: { id: string; email?: string | null } | null = null;
+  if (!guestToken) {
+    const authHeader = req.headers.get('Authorization');
+    if (!authHeader) {
+      return new Response(JSON.stringify({ error: 'Authentication required' }), {
+        status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    const token = authHeader.replace('Bearer ', '');
+    const { data: { user: authUser }, error: authError } = await supabase.auth.getUser(token);
+    if (authError || !authUser) {
+      return new Response(JSON.stringify({ error: 'Invalid authentication' }), {
+        status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+    user = authUser;
   }
 
   // ── Parse and validate body ─────────────────────────────────────────────
@@ -128,7 +132,7 @@ export async function processAsaasCreditCardPayment(
   // ── Order validation ────────────────────────────────────────────────────
   const { data: order, error: orderError } = await supabase
     .from('orders')
-    .select('id, user_id, status, total_amount, payment_attempts, last_payment_attempt_at, asaas_payment_id, delivery_type, shipping_service_id')
+    .select('id, user_id, status, total_amount, payment_attempts, last_payment_attempt_at, asaas_payment_id, delivery_type, shipping_service_id, shipping_cost, customer_id, guest_name, guest_cpf, guest_phone, guest_access_token_hash')
     .eq('id', orderId)
     .single();
 
@@ -139,11 +143,17 @@ export async function processAsaasCreditCardPayment(
     );
   }
 
-  if (order.user_id !== user.id) {
-    return new Response(
-      JSON.stringify({ error: 'Acesso não autorizado a este pedido' }),
-      { status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
-    );
+  const isGuest = !!guestToken;
+  if (isGuest) {
+    if (!(await isGuestOrderAuthorized(order, guestToken))) {
+      return new Response(JSON.stringify({ error: 'Acesso não autorizado a este pedido' }), {
+        status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      });
+    }
+  } else if (order.user_id !== user!.id) {
+    return new Response(JSON.stringify({ error: 'Acesso não autorizado a este pedido' }), {
+      status: 403, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+    });
   }
 
   if (order.payment_attempts >= 3) {
@@ -184,7 +194,7 @@ export async function processAsaasCreditCardPayment(
       { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
     );
   }
-  if (order.delivery_type === 'delivery' && !order.shipping_service_id) {
+  if (order.delivery_type === 'delivery' && !order.shipping_service_id && !(Number(order.shipping_cost) > 0)) {
     return new Response(
       JSON.stringify({ error: 'Selecione um frete para entrega antes de finalizar o pedido.' }),
       { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } },
@@ -220,11 +230,16 @@ export async function processAsaasCreditCardPayment(
   };
 
   // ── Customer ────────────────────────────────────────────────────────────
-  const customer = await findOrCreateCustomer(supabase, user.id, customerData, asaasApiKey, asaasEnv);
+  const effectiveCustomerData = isGuest
+    ? await getGuestCustomerData(supabase, order)
+    : customerData;
+  const customer = isGuest
+    ? await findOrCreateGuestCustomer(supabase, orderId, effectiveCustomerData as any, asaasApiKey, asaasEnv)
+    : await findOrCreateCustomer(supabase, user!.id, effectiveCustomerData, asaasApiKey, asaasEnv);
 
   // ── P01: Look up UUID in saved_payment_methods → Asaas token ────────────
   let cardToken = creditCardToken;
-  if (cardToken && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cardToken)) {
+  if (cardToken && !isGuest && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cardToken)) {
     const { data: savedMethod } = await supabase
       .from('saved_payment_methods')
       .select('asaas_credit_card_token')
@@ -430,11 +445,11 @@ export async function processAsaasCreditCardPayment(
 
   let cardInfo: Record<string, unknown> | undefined;
 
-  if (paymentCardToken && saveCard && !cardToken && creditCard) {
+  if (!isGuest && paymentCardToken && saveCard && !cardToken && creditCard) {
     // New card — save for future purchases
     try {
       await supabase.from('saved_payment_methods').insert({
-        user_id: user.id,
+        user_id: user!.id,
         payment_method: 'credit_card',
         asaas_credit_card_token: paymentCardToken,
         card_brand: paymentCardBrand,

@@ -10,6 +10,7 @@ import { Trash2, Plus, Minus, ShoppingCart } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { ShippingCalculator } from '@/components/ShippingCalculator';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 export default function CheckoutPage() {
   const navigate = useNavigate();
@@ -18,19 +19,28 @@ export default function CheckoutPage() {
   const { toast } = useToast();
   const [shippingCost, setShippingCost] = useState(0);
   const [shippingInfo, setShippingInfo] = useState<{ nome: string; prazoEntrega: number; codigo?: string } | null>(null);
+  const [checkoutChoiceOpen, setCheckoutChoiceOpen] = useState(false);
 
-  const handleProsseguir = () => {
-    window.scrollTo(0, 0);
-    if (!user) {
-      navigate('/auth?redirect=/checkout');
-      return;
-    }
+  const goToDelivery = (guest = false) => {
     const params = new URLSearchParams();
     if (shippingInfo) {
       params.set('frete', shippingInfo.nome);
       params.set('frete_valor', shippingCost.toString());
     }
+    if (guest) {
+      navigate('/checkout/rapido');
+      return;
+    }
     navigate(`/checkout/entrega${params.toString() ? `?${params.toString()}` : ''}`);
+  };
+
+  const handleProsseguir = () => {
+    window.scrollTo(0, 0);
+    if (!user) {
+      setCheckoutChoiceOpen(true);
+      return;
+    }
+    goToDelivery();
   };
 
   if (items.length === 0) {
@@ -160,6 +170,40 @@ export default function CheckoutPage() {
         </div>
       </main>
       <Footer />
+
+      <Dialog open={checkoutChoiceOpen} onOpenChange={setCheckoutChoiceOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Como você quer continuar?</DialogTitle>
+            <DialogDescription>
+              Escolha entrar na sua conta ou finalizar esta compra sem criar cadastro.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 pt-2">
+            <Button
+              className="w-full rounded-full"
+              size="lg"
+              onClick={() => navigate('/auth?redirect=/checkout')}
+            >
+              Fazer login
+            </Button>
+            <Button
+              className="w-full rounded-full"
+              size="lg"
+              variant="outline"
+              onClick={() => {
+                setCheckoutChoiceOpen(false);
+                goToDelivery(true);
+              }}
+            >
+              Compra rápida
+            </Button>
+            <p className="text-xs text-center text-muted-foreground">
+              Na compra rápida, você informa apenas os dados necessários para o pagamento e a entrega.
+            </p>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

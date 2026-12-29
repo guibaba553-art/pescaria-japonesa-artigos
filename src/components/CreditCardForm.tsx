@@ -85,6 +85,8 @@ export interface CreditCardFormProps {
   onCardData?: (data: CreditCardFormData) => void;
   onInstallmentChange: (installmentCount: number) => void;
   saveCard?: boolean;
+  /** Compra rápida não oferece salvar cartão porque não há conta. */
+  allowSaveCard?: boolean;
   onSaveCardChange?: (saveCard: boolean) => void;
   loading?: boolean;
   savedCards?: SavedCard[];
@@ -199,6 +201,7 @@ export const CreditCardForm = forwardRef<CreditCardFormHandle, CreditCardFormPro
     onCardData,
     onInstallmentChange,
     saveCard: saveCardProp,
+    allowSaveCard = true,
     onSaveCardChange,
     loading = false,
     savedCards = [],
@@ -476,7 +479,7 @@ export const CreditCardForm = forwardRef<CreditCardFormHandle, CreditCardFormPro
   }, [installmentOptions, installmentCount, totalAmount]);
 
   /* -------- Controlled saveCard -------- */
-  const isSaveCardChecked = saveCardProp ?? saveCard;
+  const isSaveCardChecked = allowSaveCard && (saveCardProp ?? saveCard);
   const handleSaveCardChange = useCallback((checked: boolean) => {
     setSaveCard(checked);
     onSaveCardChange?.(checked);
@@ -989,7 +992,7 @@ export const CreditCardForm = forwardRef<CreditCardFormHandle, CreditCardFormPro
       )}
 
       {/* ---------- Save Card Checkbox — only for new cards ---------- */}
-      {!hideExtras && mode === "new" && (
+      {allowSaveCard && !hideExtras && mode === "new" && (
         <div className="flex items-start gap-2">
           <Checkbox
             id="save-card"
@@ -1348,7 +1351,7 @@ export const CreditCardForm = forwardRef<CreditCardFormHandle, CreditCardFormPro
                   </p>
                 )}
               </div>
-              <div className="flex items-start gap-2">
+              {allowSaveCard && <div className="flex items-start gap-2">
                 <Checkbox
                   id="save-card"
                   checked={isSaveCardChecked}
@@ -1358,7 +1361,7 @@ export const CreditCardForm = forwardRef<CreditCardFormHandle, CreditCardFormPro
                 <Label htmlFor="save-card" className="text-sm leading-tight cursor-pointer">
                   Salvar cartão para compras futuras
                 </Label>
-              </div>
+              </div>}
             </>
           )}
           <div className="flex items-start gap-2 rounded-lg bg-muted p-3 text-xs text-muted-foreground">

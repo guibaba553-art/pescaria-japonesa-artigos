@@ -51,7 +51,7 @@ serve(async (req) => {
     // Carrega pedido
     const { data: order, error: orderError } = await supabase
       .from('orders')
-      .select('id, user_id, source, payment_method, total_amount, customer_id')
+      .select('id, user_id, source, payment_method, total_amount, customer_id, delivery_type, status, guest_name, guest_cpf, guest_phone')
       .eq('id', orderId)
       .maybeSingle();
 
@@ -136,6 +136,13 @@ serve(async (req) => {
       }
     }
 
+    if (!customer && order.guest_cpf) {
+      customer = {
+        cpf: String(order.guest_cpf).replace(/\D/g, ''),
+        nome: order.guest_name || undefined,
+      };
+    }
+
     // Decide modelo: respeita preferência do cliente; caso ausente, usa CNPJ → NF-e, CPF/sem doc → NFC-e
     const useNfe = preferredEmission === 'nfe' || (preferredEmission == null && isCnpj);
 
@@ -166,7 +173,7 @@ serve(async (req) => {
         body: JSON.stringify({
           orderId,
           manualCustomer,
-          _internal_user_id: order.user_id,
+          _internal_user_id: order.user_id || undefined,
         }),
       });
       const text = await resp.text();
@@ -194,7 +201,8 @@ serve(async (req) => {
         unidade: it.products?.unidade_comercial || undefined,
         cest: it.products?.cest || undefined,
       })),
-      _internal_user_id: order.user_id,
+      _internal_user_id: order.user_id || undefined,
+      guest_order: !order.user_id,
     };
 
     const resp = await fetch(`${SUPABASE_URL}/functions/v1/emit-nfce`, {

@@ -128,30 +128,31 @@ serve(async (req) => {
     let user = { id: userIdForRateLimit } as { id: string };
 
 
-    const body = (await req.json()) as RequestBody & { _internal_user_id?: string };
+    const body = (await req.json()) as RequestBody & { _internal_user_id?: string; guest_order?: boolean };
 
     if (isInternalCall) {
       const internalUserId = body._internal_user_id;
-      if (!internalUserId) {
-        return new Response(JSON.stringify({ error: 'Chamada interna sem _internal_user_id' }), {
-          status: 400,
-          headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+      if (internalUserId) {
+        user = { id: internalUserId };
+        const { data: rateLimitCheck } = await supabase.rpc('check_fiscal_rate_limit', {
+          p_user_id: internalUserId,
+          p_function_name: 'emit-nfce',
+          p_max_requests: 100,
+          p_window_hours: 1,
         });
-      }
-      user = { id: internalUserId };
-
-      // Rate limiting também no modo interno (por operador)
-      const { data: rateLimitCheck } = await supabase.rpc('check_fiscal_rate_limit', {
-        p_user_id: internalUserId,
-        p_function_name: 'emit-nfce',
-        p_max_requests: 100,
-        p_window_hours: 1,
-      });
-      if (!rateLimitCheck) {
-        return new Response(
-          JSON.stringify({ error: 'Limite de emissões excedido (interno).' }),
-          { status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
-        );
+        if (!rateLimitCheck) {
+          return new Response(JSON.stringify({ error: 'Limite de emissões excedido (interno).' }), {
+            status: 429, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+          });
+        }
+      } else if (body.guest_order === true) {
+        // Pedido de visitante: não há usuário para limitar, mas a chamada interna
+        // continua protegida pela service role e pelo pedido já validado.
+        user = { id: 'guest' };
+      } else {
+        return new Response(JSON.stringify({ error: 'Chamada interna sem _internal_user_id' }), {
+          status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' },
+        });
       }
     }
 
