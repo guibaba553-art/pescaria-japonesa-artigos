@@ -52,3 +52,42 @@ export function validateGuestAddress(input: GuestAddressInput): string | null {
 export function guestOrderStorageKey(orderId: string): string {
   return `japas-guest-order-${orderId}`;
 }
+
+const PENDING_KEY = 'japas-compra-rapida-pendente';
+/** Mesmo prazo da reserva de estoque do pedido de visitante. */
+const PENDING_TTL_MS = 30 * 60_000;
+
+/**
+ * Guarda o pedido em aberto somente nesta aba, para que fechar o PIX ou
+ * recarregar a página reabra o mesmo pedido em vez de criar outro.
+ */
+export function savePendingGuestCheckout<T extends object>(data: T, now = Date.now()): void {
+  try {
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify({ ...data, savedAt: now }));
+  } catch {
+    // Sem armazenamento disponível o pedido continua valendo enquanto a página estiver aberta.
+  }
+}
+
+export function readPendingGuestCheckout<T extends object>(now = Date.now()): T | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as T & { savedAt?: number };
+    if (typeof saved.savedAt !== 'number' || now - saved.savedAt >= PENDING_TTL_MS) {
+      sessionStorage.removeItem(PENDING_KEY);
+      return null;
+    }
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingGuestCheckout(): void {
+  try {
+    sessionStorage.removeItem(PENDING_KEY);
+  } catch {
+    // nada a limpar
+  }
+}

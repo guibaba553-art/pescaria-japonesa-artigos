@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateGuestAddress, validateGuestCustomer } from '../guestCheckout';
+import { clearPendingGuestCheckout, readPendingGuestCheckout, savePendingGuestCheckout, validateGuestAddress, validateGuestCustomer } from '../guestCheckout';
 
 describe('compra rápida sem login', () => {
   it('aceita nome, CPF e telefone válidos', () => {
@@ -34,5 +34,26 @@ describe('compra rápida sem login', () => {
       cep: '78550-000', street: '', number: '100',
       neighborhood: 'Centro', city: 'Vera', state: 'MT',
     })).toBe('Preencha o endereço completo para entrega.');
+  });
+});
+
+describe('pedido pendente da compra rápida', () => {
+  const pending = { pendingOrder: { orderId: 'o1' }, pix: null };
+
+  it('recupera o pedido salvo há menos de 30 minutos', () => {
+    savePendingGuestCheckout(pending, 1_000);
+    expect(readPendingGuestCheckout(1_000 + 29 * 60_000)).toMatchObject(pending);
+  });
+
+  it('descarta o pedido salvo quando a reserva de 30 minutos já venceu', () => {
+    savePendingGuestCheckout(pending, 1_000);
+    expect(readPendingGuestCheckout(1_000 + 30 * 60_000)).toBeNull();
+    expect(readPendingGuestCheckout(1_000)).toBeNull();
+  });
+
+  it('esquece o pedido depois de concluído', () => {
+    savePendingGuestCheckout(pending, 1_000);
+    clearPendingGuestCheckout();
+    expect(readPendingGuestCheckout(1_000)).toBeNull();
   });
 });

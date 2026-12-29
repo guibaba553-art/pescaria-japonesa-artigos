@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CheckCircle2, CreditCard, Loader2, MapPin, QrCode, Store, Truck } from 'lucide-react';
 import { Header } from '@/components/Header';
@@ -16,7 +16,7 @@ import { Separator } from '@/components/ui/separator';
 import { useCart } from '@/hooks/useCart';
 import { supabase } from '@/integrations/supabase/client';
 import { formatCEP, formatCPF, formatPhone } from '@/utils/validation';
-import { onlyDigits, validateGuestAddress, validateGuestCustomer } from '@/lib/guestCheckout';
+import { clearPendingGuestCheckout, onlyDigits, readPendingGuestCheckout, savePendingGuestCheckout, validateGuestAddress, validateGuestCustomer } from '@/lib/guestCheckout';
 import { classifyDeliveryCity, PARTNER_SHIPPING_OPTION } from '@/lib/partnerDelivery';
 import { selectPixGateway, type PixGateway } from '@/lib/pixGatewayRouter';
 import { PAYMENT_CONFIG } from '@/config/constants';
@@ -33,6 +33,25 @@ type PendingOrder = {
   guestToken: string;
   totalAmount: number;
   gateway: PixGateway;
+};
+
+type PixData = {
+  orderId: string;
+  guestToken: string;
+  gateway: PixGateway;
+  qrCode: string;
+  qrCodeBase64: string;
+  expiresAt?: string;
+};
+
+type SavedCheckout = {
+  savedAt: number;
+  pendingOrder: PendingOrder;
+  pix: PixData | null;
+  customer: { name: string; cpf: string; phone: string };
+  deliveryType: DeliveryType;
+  address: AddressFieldsValue;
+  paymentMethod: PaymentMethod;
 };
 
 const emptyAddress: AddressFieldsValue = {
@@ -54,25 +73,63 @@ export default function GuestCheckout() {
   const initialShipping = (state as { shipping?: ShippingOption } | null)?.shipping;
   const initialAddress = { ...emptyAddress, ...initialShipping?.address };
   const initialDelivery = initialShipping?.codigo === 'PARCEIRA' && classifyDeliveryCity(initialAddress.city, initialAddress.state) === 'partner';
-  const [editReceiving, setEditReceiving] = useState(!initialShipping);
+  // Pedido já criado nesta aba: é retomado em vez de criar outro.
+  const [saved] = useState(() => readPendingGuestCheckout<SavedCheckout>());
+  const [editReceiving, setEditReceiving] = useState(!initialShipping && !saved);
   const cardRef = useRef<CreditCardFormHandle>(null);
-  const [customer, setCustomer] = useState({ name: '', cpf: '', phone: '' });
-  const [deliveryType, setDeliveryType] = useState<DeliveryType>(initialDelivery ? 'delivery' : 'pickup');
-  const [address, setAddress] = useState<AddressFieldsValue>(initialAddress);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('pix');
+  const submittingRef = useRef(false);
+  const [customer, setCustomer] = useState(saved?.customer ?? { name: '', cpf: '', phone: '' });
+  const [deliveryType, setDeliveryType] = useState<DeliveryType>(saved?.deliveryType ?? (initialDelivery ? 'delivery' : 'pickup'));
+  const [address, setAddress] = useState<AddressFieldsValue>(saved?.address ?? initialAddress);
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(saved?.paymentMethod ?? 'pix');
   const [installments, setInstallments] = useState(1);
-  const [pendingOrder, setPendingOrder] = useState<PendingOrder | null>(null);
-  const [pix, setPix] = useState<{
-    orderId: string;
-    guestToken: string;
-    gateway: PixGateway;
-    qrCode: string;
-    qrCodeBase64: string;
-    expiresAt?: string;
-  } | null>(null);
+  const [pendingOrder, setPendingOrder] = useState<PendingOrder | null>(saved?.pendingOrder ?? null);
+  const [pix, setPix] = useState<PixData | null>(saved?.pix ?? null);
+  const [pixOpen, setPixOpen] = useState(false);
   const [processing, setProcessing] = useState('');
   const [error, setError] = useState('');
   const [success, setSuccess] = useState<{ orderId: string; deliveryType: DeliveryType } | null>(null);
+
+  useEffect(() => {
+    if (pendingOrder) {
+      savePendingGuestCheckout({ pendingOrder, pix, customer, deliveryType, address, paymentMethod }, saved?.pendingOrder.orderId === pendingOrder.orderId ? saved.savedAt : undefined);
+    }
+    // Os dados do cliente ficam travados depois que o pedido é criado.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingOrder, pix]);
+
+  const finishOrder = (orderId: string) => {
+    clearPendingGuestCheckout();
+    clearCart();
+    setPendingOrder(null);
+    setPix(null);
+    setPixOpen(false);
+    setSuccess({ orderId, deliveryType });
+  };
+
+  const cancelPendingOrder = async () => {
+    if (!pendingOrder || submittingRef.current) return;
+    submittingRef.current = true;
+    setProcessing('Cancelando o pedido...');
+    setError('');
+    try {
+      const { data, error: invokeError } = await supabase.functions.invoke('cancel-checkout-order', {
+        body: { orderId: pendingOrder.orderId, guestToken: pendingOrder.guestToken },
+      });
+      if (invokeError || !data?.success) {
+        throw new Error(data?.error || 'Não foi possível cancelar. Se você já pagou, aguarde a confirmação.');
+      }
+      clearPendingGuestCheckout();
+      setPendingOrder(null);
+      setPix(null);
+      setPixOpen(false);
+    } catch (cancelError) {
+      setError(cancelError instanceof Error ? cancelError.message : 'Não foi possível cancelar o pedido.');
+    } finally {
+      submittingRef.current = false;
+      setProcessing('');
+    }
+  };
 
   const shippingCost = deliveryType === 'delivery' ? PARTNER_SHIPPING_OPTION.valor : 0;
   const orderTotal = pendingOrder?.totalAmount ?? total + shippingCost;
@@ -144,6 +201,7 @@ export default function GuestCheckout() {
       qrCodeBase64: result.brCodeBase64 || '',
       expiresAt: result.expiresAt,
     });
+    setPixOpen(true);
   };
 
   const generatePix = async (order: PendingOrder, refresh = false) => {
@@ -178,6 +236,12 @@ export default function GuestCheckout() {
 
   const handleSubmit = async () => {
     setError('');
+    // O PIX deste pedido já existe: só reabre, sem novo pedido nem nova cobrança.
+    if (pix && paymentMethod === 'pix') {
+      setPixOpen(true);
+      return;
+    }
+    if (submittingRef.current) return;
     if (!items.length && !pendingOrder) {
       setError('Seu carrinho está vazio.');
       return;
@@ -203,10 +267,11 @@ export default function GuestCheckout() {
       return;
     }
 
+    submittingRef.current = true;
+    setProcessing(paymentMethod === 'pix' ? 'Gerando seu PIX...' : 'Processando o pagamento...');
     try {
       const order = pendingOrder ?? await createOrder();
       if (paymentMethod === 'pix') {
-        setProcessing('Gerando seu PIX...');
         await generatePix(order, !!pendingOrder);
         return;
       }
@@ -216,7 +281,6 @@ export default function GuestCheckout() {
         setError('Confira os dados do cartão e do endereço de cobrança.');
         return;
       }
-      setProcessing('Processando o pagamento...');
       let remoteIp = '127.0.0.1';
       try {
         const response = await fetch('https://api.ipify.org?format=json');
@@ -252,12 +316,11 @@ export default function GuestCheckout() {
         setError('Pagamento em análise. Não tente pagar novamente; aguarde a confirmação.');
         return;
       }
-      clearCart();
-      setPendingOrder(null);
-      setSuccess({ orderId: order.orderId, deliveryType });
+      finishOrder(order.orderId);
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Não foi possível concluir a compra.');
     } finally {
+      submittingRef.current = false;
       setProcessing('');
     }
   };
@@ -390,9 +453,14 @@ export default function GuestCheckout() {
 
               {error && <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/5 p-4 text-sm text-destructive">{error}</div>}
               <Button size="lg" className="w-full rounded-full" onClick={handleSubmit} disabled={!!processing}>
-                {processing ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />{processing}</> : paymentMethod === 'pix' ? 'Gerar PIX e continuar' : `Pagar ${money(orderTotal)}`}
+                {processing ? <><Loader2 className="w-4 h-4 mr-2 animate-spin" />{processing}</> : paymentMethod === 'pix' ? (pix ? <><QrCode className="w-4 h-4 mr-2" />Ver PIX gerado</> : 'Gerar PIX e continuar') : `Pagar ${money(orderTotal)}`}
               </Button>
-              <p className="text-xs text-center text-muted-foreground">Não crie uma segunda cobrança: se o pagamento estiver em análise, aguarde a confirmação.</p>
+              <p className="text-xs text-center text-muted-foreground">{pix && paymentMethod === 'pix'
+                ? 'Seu PIX já foi gerado. Toque no botão acima para ver o QR Code novamente — nenhum pedido novo será criado.'
+                : 'Não crie uma segunda cobrança: se o pagamento estiver em análise, aguarde a confirmação.'}</p>
+              {pendingOrder && (
+                <Button variant="link" className="w-full text-muted-foreground" disabled={!!processing} onClick={cancelPendingOrder}>Cancelar este pedido e começar de novo</Button>
+              )}
             </div>
 
             <Card className="lg:sticky lg:top-24">
@@ -419,11 +487,11 @@ export default function GuestCheckout() {
       <Footer />
       <MobileBottomNav />
 
-      {pix && (
+      {pix && pixOpen && (
         <Suspense fallback={<p role="status">Abrindo PIX...</p>}>
         <PixPaymentDialog
           open
-          onOpenChange={(open) => { if (!open) setPix(null); }}
+          onOpenChange={(open) => { if (!open) setPixOpen(false); }}
           orderId={pix.orderId}
           guestToken={pix.guestToken}
           gateway={pix.gateway}
@@ -441,11 +509,7 @@ export default function GuestCheckout() {
               setProcessing('');
             }
           } : undefined}
-          onPaymentConfirmed={() => {
-            clearCart();
-            setPendingOrder(null);
-            setSuccess({ orderId: pix.orderId, deliveryType });
-          }}
+          onPaymentConfirmed={() => finishOrder(pix.orderId)}
         />
         </Suspense>
       )}
