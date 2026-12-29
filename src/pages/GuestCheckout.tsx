@@ -1,11 +1,11 @@
-import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { CheckCircle2, CreditCard, Loader2, MapPin, QrCode, Store, Truck } from 'lucide-react';
 import { Header } from '@/components/Header';
 import Footer from '@/components/Footer';
 import { MobileBottomNav } from '@/components/MobileBottomNav';
-import { PixPaymentDialog } from '@/components/PixPaymentDialog';
-import { CreditCardForm, type CreditCardFormHandle } from '@/components/CreditCardForm';
+import type { CreditCardFormHandle } from '@/components/CreditCardForm';
+import type { ShippingOption } from '@/components/ShippingCalculator';
 import { AddressFields, type AddressFieldsValue } from '@/components/AddressFields';
 import { DeliveryCoverageNotice } from '@/components/DeliveryCoverageNotice';
 import { Button } from '@/components/ui/button';
@@ -21,6 +21,9 @@ import { classifyDeliveryCity, PARTNER_SHIPPING_OPTION } from '@/lib/partnerDeli
 import { selectPixGateway, type PixGateway } from '@/lib/pixGatewayRouter';
 import { PAYMENT_CONFIG } from '@/config/constants';
 import { toast } from 'sonner';
+
+const PixPaymentDialog = lazy(() => import('@/components/PixPaymentDialog').then((module) => ({ default: module.PixPaymentDialog })));
+const CreditCardForm = lazy(() => import('@/components/CreditCardForm').then((module) => ({ default: module.CreditCardForm })));
 
 type DeliveryType = 'pickup' | 'delivery';
 type PaymentMethod = 'pix' | 'credit_card';
@@ -47,10 +50,15 @@ const money = (value: number) => value.toLocaleString('pt-BR', { style: 'currenc
 export default function GuestCheckout() {
   const navigate = useNavigate();
   const { items, total, itemCount, clearCart } = useCart();
+  const { state } = useLocation();
+  const initialShipping = (state as { shipping?: ShippingOption } | null)?.shipping;
+  const initialAddress = { ...emptyAddress, ...initialShipping?.address };
+  const initialDelivery = initialShipping?.codigo === 'PARCEIRA' && classifyDeliveryCity(initialAddress.city, initialAddress.state) === 'partner';
+  const [editReceiving, setEditReceiving] = useState(!initialShipping);
   const cardRef = useRef<CreditCardFormHandle>(null);
   const [customer, setCustomer] = useState({ name: '', cpf: '', phone: '' });
-  const [deliveryType, setDeliveryType] = useState<DeliveryType>('pickup');
-  const [address, setAddress] = useState<AddressFieldsValue>(emptyAddress);
+  const [deliveryType, setDeliveryType] = useState<DeliveryType>(initialDelivery ? 'delivery' : 'pickup');
+  const [address, setAddress] = useState<AddressFieldsValue>(initialAddress);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('pix');
   const [installments, setInstallments] = useState(1);
   const [pendingOrder, setPendingOrder] = useState<PendingOrder | null>(null);
@@ -72,14 +80,17 @@ export default function GuestCheckout() {
     ? classifyDeliveryCity(address.city, address.state)
     : null;
   const customerIsValid = validateGuestCustomer(customer) === null;
-  const holderInfo = customerIsValid
+  const holderInfo = useMemo(() => customerIsValid
     ? {
         name: customer.name.trim(),
         email: 'guest@japaspesca.com.br',
         cpf: onlyDigits(customer.cpf),
         phone: onlyDigits(customer.phone),
       }
-    : undefined;
+    : undefined, [customerIsValid, customer.name, customer.cpf, customer.phone]);
+
+  const savedAddresses = useMemo(() => deliveryType === 'delivery' && address.cep ? [{ ...address, id: 'guest-address' }] : [], [deliveryType, address]);
+  const addressComplete = validateGuestAddress(address) === null;
 
   const updateCustomer = (field: keyof typeof customer, value: string) => {
     const masked = field === 'cpf' ? formatCPF(value) : field === 'phone' ? formatPhone(value) : value;
@@ -253,7 +264,7 @@ export default function GuestCheckout() {
 
   if (success) {
     return (
-      <div className="min-h-screen bg-background">
+      <div className="min-h-screen bg-background pt-20 lg:pt-32">
         <Header />
         <main className="container max-w-2xl py-12 px-4">
           <Card className="text-center">
@@ -279,7 +290,7 @@ export default function GuestCheckout() {
   }
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="min-h-screen bg-background pt-20 lg:pt-32">
       <Header />
       <main className="container max-w-6xl py-8 px-4">
         <div className="mb-6">
@@ -316,7 +327,13 @@ export default function GuestCheckout() {
               <Card>
                 <CardHeader><CardTitle className="text-lg">2. Como receber</CardTitle></CardHeader>
                 <CardContent className="space-y-4">
-                  <div className="grid sm:grid-cols-2 gap-3">
+                  {!editReceiving ? (
+                    <div className="space-y-2">
+                      <p className="font-medium">{deliveryType === 'delivery' ? 'Entrega pela transportadora parceira' : 'Retirada na loja · Sinop/MT'}</p>
+                      {deliveryType === 'delivery' && addressComplete && <p className="text-sm text-muted-foreground">{address.street}, {address.number}{address.complement ? ` · ${address.complement}` : ''} — {address.neighborhood} · {address.city}/{address.state} · CEP {formatCEP(address.cep)}</p>}
+                      <Button variant="link" className="px-0" disabled={!!pendingOrder} onClick={() => setEditReceiving(true)}>Alterar recebimento</Button>
+                    </div>
+                  ) : <div className="grid sm:grid-cols-2 gap-3">
                     <button type="button" disabled={!!pendingOrder} onClick={() => { setDeliveryType('pickup'); setError(''); }} className={`rounded-xl border p-4 text-left ${deliveryType === 'pickup' ? 'border-primary ring-2 ring-primary/20' : ''}`}>
                       <Store className="w-5 h-5 mb-2 text-primary" />
                       <span className="font-semibold block">Retirar na loja</span>
@@ -327,10 +344,10 @@ export default function GuestCheckout() {
                       <span className="font-semibold block">Entrega</span>
                       <span className="text-sm text-muted-foreground">Cidades parceiras · {money(PARTNER_SHIPPING_OPTION.valor)}</span>
                     </button>
-                  </div>
+                  </div>}
                   {deliveryType === 'delivery' && (
                     <div className="space-y-4">
-                      <AddressFields value={address} onChange={setAddress} readOnlyAddress />
+                      {(editReceiving || !addressComplete) && <AddressFields value={address} onChange={setAddress} disabled={!!pendingOrder} />}
                       {coverage === 'unsupported' && <DeliveryCoverageNotice city={address.city} state={address.state} />}
                       {coverage === 'pickup' && <p className="text-sm rounded-lg bg-muted p-3">Este CEP é de Sinop. Selecione <strong>Retirar na loja</strong> para continuar sem frete.</p>}
                       {coverage === 'partner' && <p className="text-sm rounded-lg bg-green-50 text-green-800 p-3 flex items-center gap-2"><MapPin className="w-4 h-4" /> Entrega disponível para {address.city}/{address.state}. Frete fixo de {money(shippingCost)}.</p>}
@@ -355,6 +372,7 @@ export default function GuestCheckout() {
                     </button>
                   </div>
                   {paymentMethod === 'credit_card' && (
+                    <Suspense fallback={<p role="status">Carregando formulário do cartão...</p>}>
                     <CreditCardForm
                       ref={cardRef}
                       totalAmount={orderTotal}
@@ -362,9 +380,10 @@ export default function GuestCheckout() {
                       saveCard={false}
                       allowSaveCard={false}
                       initialHolderInfo={holderInfo}
-                      savedAddresses={deliveryType === 'delivery' && address.cep ? [{ ...address, id: 'guest-address' }] : []}
+                      savedAddresses={savedAddresses}
                       loading={!!processing}
                     />
+                    </Suspense>
                   )}
                 </CardContent>
               </Card>
@@ -401,6 +420,7 @@ export default function GuestCheckout() {
       <MobileBottomNav />
 
       {pix && (
+        <Suspense fallback={<p role="status">Abrindo PIX...</p>}>
         <PixPaymentDialog
           open
           onOpenChange={(open) => { if (!open) setPix(null); }}
@@ -427,6 +447,7 @@ export default function GuestCheckout() {
             setSuccess({ orderId: pix.orderId, deliveryType });
           }}
         />
+        </Suspense>
       )}
     </div>
   );

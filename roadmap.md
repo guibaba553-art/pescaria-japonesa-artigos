@@ -25,3 +25,6 @@
 - [x] Separar Caixa diário e Saldo acumulado na agenda, iniciando pelo saldo real de 22/09/2026
 - [x] Conferir os pagamentos do MOLINETE AZURA: Asaas confirmou cartão b4044a7a e PIX 2e387599 como aprovados
 - [ ] Corrigir compra repetida do AZURA e conferir estoque — aguarda autorização explícita para cancelar e estornar o cartão b4044a7a, mantendo o PIX 2e387599
+
+- [x] Reaproveitar endereço e recebimento do carrinho na compra rápida, sem repetição — endereço e retirada conferidos no navegador
+- [x] Remover consultas e carregamentos desnecessários desse fluxo — nenhuma consulta de dimensões; cartão/PIX sob demanda; 74 testes passaram

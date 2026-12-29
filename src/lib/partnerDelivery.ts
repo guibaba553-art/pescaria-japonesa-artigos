@@ -48,12 +48,12 @@ export const PARTNER_SHIPPING_OPTION = {
 
 export const PARTNER_CITIES_LABEL = PARTNER_CITIES.join(', ');
 
-export async function lookupCepCity(cep: string): Promise<{ city: string; state: string } | null> {
+export async function lookupCepCity(cep: string): Promise<{ city: string; state: string; street: string; neighborhood: string } | null> {
   try {
     const r = await fetch(`https://viacep.com.br/ws/${cep}/json/`);
     const d = await r.json();
     if (d?.erro) return null;
-    return { city: d.localidade || '', state: d.uf || '' };
+    return { city: d.localidade || '', state: d.uf || '', street: d.logradouro || '', neighborhood: d.bairro || '' };
   } catch {
     return null;
   }

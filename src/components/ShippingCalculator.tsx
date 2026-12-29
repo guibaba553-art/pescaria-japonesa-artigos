@@ -1,20 +1,18 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, Truck, Store } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { Separator } from '@/components/ui/separator';
 import { formatCEP, sanitizeNumericInput } from '@/utils/validation';
-import { SHIPPING_CONFIG } from '@/config/constants';
 
-import { packItems } from '@/utils/packShipment';
 import { classifyDeliveryCity, lookupCepCity, PARTNER_SHIPPING_OPTION } from '@/lib/partnerDelivery';
+import { AddressFields, type AddressFieldsValue } from '@/components/AddressFields';
 import { DeliveryCoverageNotice } from '@/components/DeliveryCoverageNotice';
 
-interface ShippingOption {
+export interface ShippingOption {
+  address?: AddressFieldsValue;
   codigo: string;
   nome: string;
   valor: number;
@@ -33,9 +31,10 @@ interface ShippingProduct {
 interface ShippingCalculatorProps {
   onSelectShipping?: (option: ShippingOption) => void;
   products?: ShippingProduct[];
+  collectAddress?: boolean;
 }
 
-export function ShippingCalculator({ onSelectShipping, products }: ShippingCalculatorProps) {
+export function ShippingCalculator({ onSelectShipping, collectAddress = true }: ShippingCalculatorProps) {
   const [cep, setCep] = useState('');
   const [loading, setLoading] = useState(false);
   const [options, setOptions] = useState<ShippingOption[]>([]);
@@ -55,117 +54,7 @@ export function ShippingCalculator({ onSelectShipping, products }: ShippingCalcu
     if (numeric.length <= 8) setCep(numeric);
   };
 
-  // Cache de dimensões/peso reais carregados do banco (produtos e variações)
-  const [productDims, setProductDims] = useState<
-    Record<string, { weight_grams: number | null; length_cm: number | null; width_cm: number | null; height_cm: number | null }>
-  >({});
-  const [variationDims, setVariationDims] = useState<
-    Record<string, { weight_grams: number | null; length_cm: number | null; width_cm: number | null; height_cm: number | null }>
-  >({});
-
-  // Carrega peso e dimensões dos produtos e variações do carrinho
-  useEffect(() => {
-    const productIds = (products || []).map((p) => p.id).filter((x): x is string => !!x);
-    const variationIds = (products || []).map((p) => p.variationId).filter((x): x is string => !!x);
-    const missingProducts = productIds.filter((id) => !(id in productDims));
-    const missingVariations = variationIds.filter((id) => !(id in variationDims));
-
-    if (missingProducts.length === 0 && missingVariations.length === 0) return;
-
-    (async () => {
-      if (missingProducts.length > 0) {
-        const { data } = await supabase
-          .from('products')
-          .select('id, weight_grams, length_cm, width_cm, height_cm')
-          .in('id', missingProducts);
-        if (data) {
-          setProductDims((prev) => {
-            const next = { ...prev };
-            data.forEach((p: any) => {
-              next[p.id] = {
-                weight_grams: p.weight_grams,
-                length_cm: p.length_cm ? Number(p.length_cm) : null,
-                width_cm: p.width_cm ? Number(p.width_cm) : null,
-                height_cm: p.height_cm ? Number(p.height_cm) : null,
-              };
-            });
-            return next;
-          });
-        }
-      }
-      if (missingVariations.length > 0) {
-        const { data } = await supabase
-          .from('product_variations')
-          .select('id, weight_grams, length_cm, width_cm, height_cm')
-          .in('id', missingVariations);
-        if (data) {
-          setVariationDims((prev) => {
-            const next = { ...prev };
-            data.forEach((v: any) => {
-              next[v.id] = {
-                weight_grams: v.weight_grams,
-                length_cm: v.length_cm ? Number(v.length_cm) : null,
-                width_cm: v.width_cm ? Number(v.width_cm) : null,
-                height_cm: v.height_cm ? Number(v.height_cm) : null,
-              };
-            });
-            return next;
-          });
-        }
-      }
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [products]);
-
-  // Detecta itens sem medidas/peso cadastrados — frete não pode ser calculado
-  const itemsMissingDims = (): { id: string; quantity: number }[] => {
-    if (!products || products.length === 0) return [];
-    return products
-      .map((p) => {
-        const productD = (p.id && productDims[p.id]) || null;
-        const variationD = (p.variationId && variationDims[p.variationId]) || null;
-        const w = variationD?.weight_grams ?? productD?.weight_grams ?? null;
-        const l = variationD?.length_cm ?? productD?.length_cm ?? null;
-        const wd = variationD?.width_cm ?? productD?.width_cm ?? null;
-        const h = variationD?.height_cm ?? productD?.height_cm ?? null;
-        const missing = !w || !l || !wd || !h;
-        return missing ? { id: p.variationId || p.id || '', quantity: p.quantity } : null;
-      })
-      .filter((x): x is { id: string; quantity: number } => !!x);
-  };
-
-  // Aguarda o cache de dimensões carregar antes de decidir
-  const dimsReady = (() => {
-    if (!products || products.length === 0) return true;
-    return products.every((p) => {
-      const pidOk = !p.id || p.id in productDims;
-      const vidOk = !p.variationId || p.variationId in variationDims;
-      return pidOk && vidOk;
-    });
-  })();
-
-  const hasItemsWithoutDims = false && dimsReady && itemsMissingDims().length > 0;
-
-  const buildMeProducts = () => {
-    if (!products || products.length === 0) return undefined;
-    const shipmentItems = products.map((p, i) => {
-      const productD = (p.id && productDims[p.id]) || null;
-      const variationD = (p.variationId && variationDims[p.variationId]) || null;
-      // Variação tem prioridade quando tem valor; senão cai pro produto
-      return {
-        id: p.variationId || p.id || String(i + 1),
-        quantity: p.quantity,
-        width_cm: variationD?.width_cm ?? productD?.width_cm ?? null,
-        height_cm: variationD?.height_cm ?? productD?.height_cm ?? null,
-        length_cm: variationD?.length_cm ?? productD?.length_cm ?? null,
-        weight_grams: variationD?.weight_grams ?? productD?.weight_grams ?? null,
-      };
-    });
-    // Política: enviar SEM seguro declarado para reduzir o frete ao mínimo.
-    // A NF emitida ainda carrega o valor real (exigência fiscal); apenas o valor
-    // declarado à transportadora vai zerado, abrindo mão da cobertura adicional.
-    return packItems(shipmentItems, 0);
-  };
+  const [address, setAddress] = useState<AddressFieldsValue>({ cep: '', street: '', number: '', complement: '', neighborhood: '', city: '', state: '' });
 
   const [coverageMsg, setCoverageMsg] = useState<string | null>(null);
   const [unsupportedLoc, setUnsupportedLoc] = useState<{ city: string; state: string } | null>(null);
@@ -180,7 +69,9 @@ export function ShippingCalculator({ onSelectShipping, products }: ShippingCalcu
       return null;
     }
     const cov = classifyDeliveryCity(loc.city, loc.state);
-    if (cov === 'partner') return [PARTNER_SHIPPING_OPTION];
+    const foundAddress = { cep: cepDestino, street: loc.street || '', neighborhood: loc.neighborhood || '', city: loc.city, state: loc.state, number: '', complement: '' };
+    setAddress(foundAddress);
+    if (cov === 'partner') return [{ ...PARTNER_SHIPPING_OPTION, address: foundAddress }];
     if (cov === 'pickup') {
       setCoverageMsg('Para Sinop o pedido é retirado na loja (grátis).');
       handleSelectOption(pickupOption);
@@ -198,11 +89,13 @@ export function ShippingCalculator({ onSelectShipping, products }: ShippingCalcu
     setLoading(true);
     setOptions([]);
     setSelectedOption(null);
-    const opts = await fetchShippingForCep(cep);
-    if (opts) {
-      setOptions(opts);
+    onSelectShipping?.(pickupOption);
+    try {
+      const opts = await fetchShippingForCep(cep);
+      if (opts) setOptions(opts);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   // Remove a opção "Retirar na Loja" e qualquer transportadora que a loja não consiga
@@ -242,7 +135,7 @@ export function ShippingCalculator({ onSelectShipping, products }: ShippingCalcu
 
   const handleSelectOption = (option: ShippingOption) => {
     setSelectedOption(option.codigo);
-    onSelectShipping?.(option);
+    onSelectShipping?.(option.codigo === 'PARCEIRA' ? { ...option, address } : option);
   };
 
   return (
@@ -268,18 +161,10 @@ export function ShippingCalculator({ onSelectShipping, products }: ShippingCalcu
             <p className="font-bold text-lg text-green-600">GRÁTIS</p>
           </div>
         </Card>
-        {hasItemsWithoutDims && (
-          <>
-            <p className="text-sm text-muted-foreground">
-              Este produto está disponível apenas para <strong>Retirada na Loja</strong>.
-            </p>
-            <Separator />
-          </>
-        )}
       </div>
 
       {/* Cálculo de Frete por CEP avulso */}
-      {!hasItemsWithoutDims && (
+      {(
         <div className="space-y-2">
           <Label htmlFor="cep">Ou calcule o frete para outro CEP</Label>
           <div className="flex gap-2">
@@ -295,6 +180,20 @@ export function ShippingCalculator({ onSelectShipping, products }: ShippingCalcu
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Calcular'}
             </Button>
           </div>
+        </div>
+      )}
+
+      {collectAddress && selectedOption === 'PARCEIRA' && (
+        <div className="space-y-3">
+          <p className="text-sm font-medium">Endereço de entrega</p>
+          <AddressFields value={address} onChange={(next) => {
+            setAddress(next);
+            if (classifyDeliveryCity(next.city, next.state) === 'partner') {
+              onSelectShipping?.({ ...PARTNER_SHIPPING_OPTION, address: next });
+            } else {
+              onSelectShipping?.(pickupOption);
+            }
+          }} />
         </div>
       )}
 

@@ -9,7 +9,7 @@ import { Separator } from '@/components/ui/separator';
 import { Trash2, Plus, Minus, ShoppingCart } from 'lucide-react';
 import { supabase } from '@/integrations/supabase/client';
 import { useToast } from '@/hooks/use-toast';
-import { ShippingCalculator } from '@/components/ShippingCalculator';
+import { ShippingCalculator, type ShippingOption } from '@/components/ShippingCalculator';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 export default function CheckoutPage() {
@@ -18,7 +18,7 @@ export default function CheckoutPage() {
   const { items, removeItem, updateQuantity, total, itemCount } = useCart();
   const { toast } = useToast();
   const [shippingCost, setShippingCost] = useState(0);
-  const [shippingInfo, setShippingInfo] = useState<{ nome: string; prazoEntrega: number; codigo?: string } | null>(null);
+  const [shippingInfo, setShippingInfo] = useState<ShippingOption | null>(null);
   const [checkoutChoiceOpen, setCheckoutChoiceOpen] = useState(false);
 
   const goToDelivery = (guest = false) => {
@@ -28,7 +28,7 @@ export default function CheckoutPage() {
       params.set('frete_valor', shippingCost.toString());
     }
     if (guest) {
-      navigate('/checkout/rapido');
+      navigate('/checkout/rapido', { state: { shipping: shippingInfo } });
       return;
     }
     navigate(`/checkout/entrega${params.toString() ? `?${params.toString()}` : ''}`);
@@ -37,6 +37,7 @@ export default function CheckoutPage() {
   const handleProsseguir = () => {
     window.scrollTo(0, 0);
     if (!user) {
+      void import('./GuestCheckout');
       setCheckoutChoiceOpen(true);
       return;
     }
@@ -136,10 +137,11 @@ export default function CheckoutPage() {
 
               {/* Calculadora de frete */}
               <ShippingCalculator
+                collectAddress={!user}
                 products={items.map((it) => ({ id: it.id, variationId: it.variationId, quantity: it.quantity, price: it.price }))}
                 onSelectShipping={(option) => {
                   setShippingCost(option.valor);
-                  setShippingInfo({ nome: option.nome, prazoEntrega: option.prazoEntrega, codigo: option.codigo });
+                  setShippingInfo(option);
                 }}
               />
 
