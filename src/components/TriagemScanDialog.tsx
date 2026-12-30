@@ -388,6 +388,9 @@ export function TriagemScanDialog({ open, onOpenChange, order, mode, onCompleted
               <Calendar className="w-3.5 h-3.5" />
               {new Date(order.created_at).toLocaleString('pt-BR')}
             </div>
+            {mode !== 'pack' && order.shipping_address?.includes('Pessoa que vai retirar:') && (
+              <p className="text-sm font-medium break-words">{order.shipping_address}</p>
+            )}
             {mode === 'pack' && (
               <div className="text-xs text-muted-foreground pt-1 border-t mt-1 break-words">
                 <strong>Endereço:</strong> {order.shipping_address} · CEP {order.shipping_cep}

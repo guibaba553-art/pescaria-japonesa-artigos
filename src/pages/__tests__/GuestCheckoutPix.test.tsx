@@ -56,6 +56,34 @@ describe('PIX da compra rápida', () => {
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
+  it('envia a pessoa que vai retirar separada do comprador e a mantém ao recarregar', async () => {
+    open();
+    fillCustomer();
+    const pickup = screen.getByLabelText('Pessoa que vai retirar (opcional)');
+    expect(pickup).not.toBeRequired();
+    fireEvent.change(pickup, { target: { value: 'João Santos' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PIX e continuar' }));
+    await screen.findByText('codigo-pix-1');
+    expect(invoke).toHaveBeenCalledWith('create-guest-order', expect.objectContaining({
+      body: expect.objectContaining({ pickupPerson: 'João Santos', customer: expect.objectContaining({ name: 'Maria Silva' }) }),
+    }));
+    cleanup();
+    open();
+    expect(screen.getByLabelText('Pessoa que vai retirar (opcional)')).toHaveValue('João Santos');
+    expect(screen.getByLabelText('Pessoa que vai retirar (opcional)')).toBeDisabled();
+  });
+
+  it('permite gerar PIX sem preencher a pessoa que vai retirar', async () => {
+    open();
+    fillCustomer();
+    expect(screen.getByLabelText('Pessoa que vai retirar (opcional)')).toHaveValue('');
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar PIX e continuar' }));
+    await screen.findByText('codigo-pix-1');
+    expect(invoke).toHaveBeenCalledWith('create-guest-order', expect.objectContaining({
+      body: expect.objectContaining({ pickupPerson: null }),
+    }));
+  });
+
   it('cria um único pedido quando o botão é clicado duas vezes seguidas', async () => {
     open();
     fillCustomer();

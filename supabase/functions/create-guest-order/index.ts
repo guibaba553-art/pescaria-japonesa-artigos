@@ -53,6 +53,7 @@ const bodySchema = z.object({
     phone: z.string().refine((v) => /^\d{10,11}$/.test(v.replace(/\D/g, '')), 'Telefone inválido'),
   }),
   deliveryType: z.enum(['pickup', 'delivery']),
+  pickupPerson: z.string().trim().max(120).nullable().optional(),
   address: addressSchema.nullable().optional(),
   paymentMethod: z.enum(['pix', 'credit_card']),
   paymentGateway: z.enum(['mercadopago', 'asaas']),
@@ -93,7 +94,9 @@ export async function handleRequest(req: Request): Promise<Response> {
     const address = body.deliveryType === 'delivery' ? body.address! : null;
     const shippingAddress = address
       ? `${address.street}, ${address.number}${address.complement ? ` — ${address.complement}` : ''} — ${address.neighborhood}, ${address.city}/${address.state.toUpperCase()}`
-      : 'Retirada na loja';
+      : body.pickupPerson
+        ? `Retirada na loja — Pessoa que vai retirar: ${body.pickupPerson}`
+        : 'Retirada na loja';
 
     const tokenBytes = crypto.getRandomValues(new Uint8Array(32));
     const guestToken = Array.from(tokenBytes).map((b) => b.toString(16).padStart(2, '0')).join('');

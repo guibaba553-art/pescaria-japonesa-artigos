@@ -49,6 +49,7 @@ type SavedCheckout = {
   pendingOrder: PendingOrder;
   pix: PixData | null;
   customer: { name: string; cpf: string; phone: string };
+  pickupPerson?: string;
   deliveryType: DeliveryType;
   address: AddressFieldsValue;
   paymentMethod: PaymentMethod;
@@ -79,6 +80,7 @@ export default function GuestCheckout() {
   const cardRef = useRef<CreditCardFormHandle>(null);
   const submittingRef = useRef(false);
   const [customer, setCustomer] = useState(saved?.customer ?? { name: '', cpf: '', phone: '' });
+  const [pickupPerson, setPickupPerson] = useState(saved?.pickupPerson ?? '');
   const [deliveryType, setDeliveryType] = useState<DeliveryType>(saved?.deliveryType ?? (initialDelivery ? 'delivery' : 'pickup'));
   const [address, setAddress] = useState<AddressFieldsValue>(saved?.address ?? initialAddress);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(saved?.paymentMethod ?? 'pix');
@@ -92,7 +94,7 @@ export default function GuestCheckout() {
 
   useEffect(() => {
     if (pendingOrder) {
-      savePendingGuestCheckout({ pendingOrder, pix, customer, deliveryType, address, paymentMethod }, saved?.pendingOrder.orderId === pendingOrder.orderId ? saved.savedAt : undefined);
+      savePendingGuestCheckout({ pendingOrder, pix, customer, pickupPerson, deliveryType, address, paymentMethod }, saved?.pendingOrder.orderId === pendingOrder.orderId ? saved.savedAt : undefined);
     }
     // Os dados do cliente ficam travados depois que o pedido é criado.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -165,6 +167,7 @@ export default function GuestCheckout() {
           phone: onlyDigits(customer.phone),
         },
         deliveryType,
+        pickupPerson: deliveryType === 'pickup' ? pickupPerson.trim() || null : null,
         address: deliveryType === 'delivery' ? {
           ...address,
           cep: onlyDigits(address.cep),
@@ -384,6 +387,13 @@ export default function GuestCheckout() {
                     <Label htmlFor="guest-phone">Telefone com DDD</Label>
                     <Input id="guest-phone" disabled={!!pendingOrder} inputMode="tel" autoComplete="tel" value={customer.phone} onChange={(e) => updateCustomer('phone', e.target.value)} placeholder="(66) 99999-9999" />
                   </div>
+                  {deliveryType === 'pickup' && (
+                    <div className="sm:col-span-2 space-y-2">
+                      <Label htmlFor="guest-pickup-person">Pessoa que vai retirar (opcional)</Label>
+                      <Input id="guest-pickup-person" disabled={!!pendingOrder} maxLength={120} autoComplete="off" value={pickupPerson} onChange={(e) => setPickupPerson(e.target.value)} placeholder="Nome de quem vai retirar na loja" aria-describedby="guest-pickup-help" />
+                      <p id="guest-pickup-help" className="text-xs text-muted-foreground">Preencha se outra pessoa for retirar. Se for você, pode deixar em branco.</p>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 

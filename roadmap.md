@@ -31,3 +31,5 @@
 - [x] Compra rápida: botão reabre o mesmo PIX depois de fechado, sem novo pedido (clique duplo e recarregar a página incluídos) — conferido no navegador
 
 - [x] Excluir produtos do catálogo sem apagar histórico e impedir novas vendas desses itens; exclusão simulada conferida no catálogo, consulta pública aceita e testes de carrinho passaram.
+
+- [x] Compra rápida: pessoa que vai retirar opcional, separada do comprador, preservada ao reabrir PIX e exibida para a loja; 28 testes passaram e tela conferida no computador/celular sem cobrança real.

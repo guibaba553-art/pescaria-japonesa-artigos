@@ -169,6 +169,7 @@ interface Order {
   guest_name?: string | null;
   guest_cpf?: string | null;
   shipping_cep: string;
+  shipping_address?: string | null;
   delivery_type: 'delivery' | 'pickup';
   source?: 'site' | 'pdv';
   tracking_code?: string;
@@ -595,6 +596,9 @@ const OrdersTable = ({
                       )}
                     </div>
                     <p className="font-semibold text-base mt-1 truncate">{customerName}</p>
+                    {order.delivery_type === 'pickup' && order.shipping_address?.includes('Pessoa que vai retirar:') && (
+                      <p className="text-sm text-muted-foreground break-words">{order.shipping_address}</p>
+                    )}
                     <p className="text-xs text-muted-foreground">
                       {new Date(order.created_at).toLocaleString('pt-BR', {
                         day: '2-digit', month: '2-digit', year: 'numeric',
