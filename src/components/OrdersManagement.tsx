@@ -27,6 +27,7 @@ import { Label } from '@/components/ui/label';
 import { classifyCancelledOrder, getCancellationReasonConfig, getGatewayUrl, statusConfig, getStatusLabel, getNextStatus, getNextStatusLabel } from '@/lib/orderStatus';
 import type { CancelledCategory } from '@/lib/orderStatus';
 import { TriagemSection } from '@/components/admin/TriagemSection';
+import { OrderCustomerInfo, getOrderCustomer } from '@/components/OrderCustomerInfo';
 function ConfirmReturnDialogContent({
   order, customerName, customerCpf, onConfirm,
 }: {
@@ -168,6 +169,7 @@ interface Order {
   user_id: string | null;
   guest_name?: string | null;
   guest_cpf?: string | null;
+  guest_phone?: string | null;
   shipping_cep: string;
   shipping_address?: string | null;
   delivery_type: 'delivery' | 'pickup';
@@ -187,14 +189,6 @@ interface Order {
   refunded_amount?: number;
   cancellation_reason?: string;
   asaas_invoice_number?: string | null;
-}
-
-function getOrderCustomer(order: Order, profiles: Record<string, { name: string; cpf: string }>) {
-  const profile = order.user_id ? profiles[order.user_id] : undefined;
-  return {
-    name: order.guest_name || profile?.name || 'Cliente visitante',
-    cpf: order.guest_cpf || profile?.cpf || 'Não informado',
-  };
 }
 
 interface Profile {
@@ -395,7 +389,7 @@ const OrdersTable = ({
   openLabelDialog,
 }: {
   orders: Order[];
-  profiles: Record<string, { name: string; cpf: string }>;
+  profiles: Record<string, { name: string; cpf: string; phone?: string | null }>;
   expandedOrders: Set<string>;
   toggleOrderExpansion: (orderId: string) => void;
   updateOrderStatus: (orderId: string, newStatus: Order['status'], extra?: Record<string, any>) => void;
@@ -596,9 +590,6 @@ const OrdersTable = ({
                       )}
                     </div>
                     <p className="font-semibold text-base mt-1 truncate">{customerName}</p>
-                    {order.delivery_type === 'pickup' && order.shipping_address?.includes('Pessoa que vai retirar:') && (
-                      <p className="text-sm text-muted-foreground break-words">{order.shipping_address}</p>
-                    )}
                     <p className="text-xs text-muted-foreground">
                       {new Date(order.created_at).toLocaleString('pt-BR', {
                         day: '2-digit', month: '2-digit', year: 'numeric',
@@ -619,9 +610,7 @@ const OrdersTable = ({
 
               {/* Meta row */}
               <div className="px-4 pb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground border-t pt-3">
-                <span><span className="opacity-70">Nome:</span> <span className="font-mono">{customerName}</span></span>
-                <span><span className="opacity-70">CPF:</span> <span className="font-mono">{customerCpf}</span></span>
-                <span><span className="opacity-70">CEP:</span> <span className="font-mono">{order.shipping_cep || 'N/A'}</span></span>
+                <OrderCustomerInfo order={order} profiles={profiles} />
                 <span>
                   <span className="opacity-70">Pagamento:</span>{' '}
                   <span className="font-mono">
@@ -1119,6 +1108,7 @@ function CancelledOrderCard({
   order,
   customerName,
   customerCpf,
+  customerPhone,
   isExpanded,
   onToggleExpand,
   onRefund,
@@ -1129,6 +1119,7 @@ function CancelledOrderCard({
   order: Order;
   customerName: string;
   customerCpf: string;
+  customerPhone: string;
   isExpanded: boolean;
   onToggleExpand: () => void;
   onRefund: (orderId: string) => void;
@@ -1215,7 +1206,7 @@ function CancelledOrderCard({
                   hour: '2-digit', minute: '2-digit',
                 })}
               </p>
-              <p className="text-xs text-muted-foreground">{customerCpf}</p>
+              <OrderCustomerInfo order={order} profiles={order.user_id ? { [order.user_id]: { name: customerName, cpf: customerCpf, phone: customerPhone } } : {}} />
             </div>
             <div className="text-right shrink-0">
               <p className="text-2xl font-bold text-primary leading-tight">
@@ -1460,7 +1451,7 @@ function CancelledOrdersView({
   loadOrders,
 }: {
   orders: Order[];
-  profiles: Record<string, { name: string; cpf: string }>;
+  profiles: Record<string, { name: string; cpf: string; phone?: string | null }>;
   expandedOrders: Set<string>;
   toggleOrderExpansion: (orderId: string) => void;
   refundPayment: (orderId: string) => Promise<boolean>;
@@ -1549,6 +1540,7 @@ function CancelledOrdersView({
               order={order}
               customerName={getOrderCustomer(order, profiles).name}
               customerCpf={getOrderCustomer(order, profiles).cpf}
+              customerPhone={getOrderCustomer(order, profiles).phone}
               isExpanded={expandedOrders.has(order.id)}
               onToggleExpand={() => handleToggleExpand(order.id)}
               onRefund={handleRefund}
@@ -1581,7 +1573,7 @@ function SiteTabs({
   refundingOrders,
 }: {
   site: Record<string, Order[]>;
-  profiles: Record<string, { name: string; cpf: string }>;
+  profiles: Record<string, { name: string; cpf: string; phone?: string | null }>;
   loadOrders: () => void;
   cancelOrder: (orderId: string, reason: string) => Promise<void>;
   cancellingOrders: Set<string>;
@@ -1804,7 +1796,7 @@ function SiteTabs({
 
 export function OrdersManagement() {
   const [orders, setOrders] = useState<Order[]>([]);
-  const [profiles, setProfiles] = useState<Record<string, { name: string; cpf: string }>>({});
+  const [profiles, setProfiles] = useState<Record<string, { name: string; cpf: string; phone?: string | null }>>({});
   const [loading, setLoading] = useState(true);
   const [expandedOrders, setExpandedOrders] = useState<Set<string>>(new Set());
   const [trackingCodes, setTrackingCodes] = useState<Record<string, string>>({});
@@ -1894,12 +1886,12 @@ export function OrdersManagement() {
 
       // Buscar perfis dos usuários
       const userIds = [...new Set((ordersData?.map(o => o.user_id) || []).filter((id): id is string => Boolean(id)))];
-      let profilesData: Array<{ id: string; full_name: string | null; cpf: string | null }> | null = null;
+      let profilesData: Array<{ id: string; full_name: string | null; cpf: string | null; phone: string | null }> | null = null;
 
       if (userIds.length > 0) {
         const { data, error: profilesError } = await supabase
           .from('profiles')
-          .select('id, full_name, cpf')
+          .select('id, full_name, cpf, phone')
           .in('id', userIds);
 
         if (profilesError) {
@@ -1925,11 +1917,12 @@ export function OrdersManagement() {
         });
       }
 
-      const profilesMap: Record<string, { name: string; cpf: string }> = {};
+      const profilesMap: Record<string, { name: string; cpf: string; phone?: string | null }> = {};
       profilesData?.forEach(p => {
         profilesMap[p.id] = {
           name: p.full_name || 'Sem nome',
-          cpf: p.cpf || 'Não informado'
+          cpf: p.cpf || 'Não informado',
+          phone: p.phone || null
         };
       });
 

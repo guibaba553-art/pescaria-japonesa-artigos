@@ -13,14 +13,13 @@ import {
 } from '@/components/ui/dialog';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
+import { OrderCustomerInfo } from '@/components/OrderCustomerInfo';
 import {
   Loader2,
   Package,
   CheckCircle2,
   Circle,
   Scan,
-  User,
-  Phone,
   Calendar,
   Receipt,
   Truck,
@@ -72,7 +71,10 @@ export interface TriagemOrder {
   delivery_type: string;
   source: string;
   created_at: string;
-  user_id: string;
+  user_id: string | null;
+  guest_name?: string | null;
+  guest_cpf?: string | null;
+  guest_phone?: string | null;
   tracking_code?: string | null;
   shipping_label_url?: string | null;
   shipping_label_order_id?: string | null;
@@ -369,33 +371,13 @@ export function TriagemScanDialog({ open, onOpenChange, order, mode, onCompleted
 
           {/* Cliente */}
           <div className="rounded-lg border bg-muted/30 p-3 space-y-1.5 text-sm">
-            <div className="flex items-center gap-2">
-              <User className="w-4 h-4 text-muted-foreground" />
-              <span className="font-semibold">{order.profile?.full_name || 'Sem nome'}</span>
-              {order.profile?.cpf && (
-                <span className="text-xs text-muted-foreground">CPF: {order.profile.cpf}</span>
-              )}
-            </div>
-            {order.profile?.phone && (
-              <div className="flex items-center gap-2 text-xs">
-                <Phone className="w-3.5 h-3.5 text-muted-foreground" />
-                <a href={`tel:${order.profile.phone}`} className="text-primary hover:underline">
-                  {order.profile.phone}
-                </a>
-              </div>
-            )}
+            <OrderCustomerInfo order={order} profiles={order.user_id && order.profile ? {
+              [order.user_id]: { name: order.profile.full_name, cpf: order.profile.cpf, phone: order.profile.phone },
+            } : {}} />
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
               <Calendar className="w-3.5 h-3.5" />
               {new Date(order.created_at).toLocaleString('pt-BR')}
             </div>
-            {mode !== 'pack' && order.shipping_address?.includes('Pessoa que vai retirar:') && (
-              <p className="text-sm font-medium break-words">{order.shipping_address}</p>
-            )}
-            {mode === 'pack' && (
-              <div className="text-xs text-muted-foreground pt-1 border-t mt-1 break-words">
-                <strong>Endereço:</strong> {order.shipping_address} · CEP {order.shipping_cep}
-              </div>
-            )}
           </div>
 
           {/* Embalagem sugerida + atalho de etiqueta (modo embalar) */}

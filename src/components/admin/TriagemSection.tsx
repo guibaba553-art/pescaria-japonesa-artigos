@@ -20,6 +20,7 @@ import { TriagemScanDialog, TriagemOrder } from '@/components/TriagemScanDialog'
 import { CancelOrderWithRefundDialog } from '@/components/OrdersManagement';
 import { statusConfig, getStatusLabel } from '@/lib/orderStatus';
 import { getOrderTotals } from '@/lib/orderTotals';
+import { OrderCustomerInfo, getOrderCustomer } from '@/components/OrderCustomerInfo';
 import {
   Package,
   Truck,
@@ -37,7 +38,11 @@ interface Order {
   shipping_cost: number;
   status: string;
   created_at: string;
-  user_id: string;
+  user_id: string | null;
+  guest_name?: string | null;
+  guest_cpf?: string | null;
+  guest_phone?: string | null;
+  shipping_address?: string | null;
   shipping_cep: string;
   delivery_type: 'delivery' | 'pickup';
   payment_gateway?: string | null;
@@ -52,7 +57,7 @@ interface Order {
 
 interface TriagemSectionProps {
   orders: Order[];
-  profiles: Record<string, { name: string; cpf: string }>;
+  profiles: Record<string, { name: string; cpf: string; phone?: string | null }>;
   onStatusChanged: () => void;
   openLabelDialog: (order: Order) => void;
   cancelOrder: (orderId: string, reason: string) => Promise<void>;
@@ -83,7 +88,7 @@ export function TriagemSection({ orders, profiles, onStatusChanged, openLabelDia
       const { data, error } = await supabase
         .from('orders')
         .select(
-          `id, total_amount, shipping_cost, shipping_address, shipping_cep, status, delivery_type, source, created_at, user_id, tracking_code, shipping_label_url, shipping_label_order_id,
+          `id, total_amount, shipping_cost, shipping_address, shipping_cep, status, delivery_type, source, created_at, user_id, guest_name, guest_cpf, guest_phone, tracking_code, shipping_label_url, shipping_label_order_id,
            order_items(id, quantity, price_at_purchase, product_id, variation_id, products(name, image_url, sku, weight_grams, length_cm, width_cm, height_cm), product_variations(name, sku, weight_grams, length_cm, width_cm, height_cm)),
            nfe_emissions(id, nfe_number, danfe_url, status)`,
         )
@@ -235,8 +240,9 @@ export function TriagemSection({ orders, profiles, onStatusChanged, openLabelDia
           {orders.map((order) => {
             const cfg = statusConfig[order.status as keyof typeof statusConfig] || statusConfig.em_preparo;
             const StatusIcon = cfg.icon;
-            const customerName = profiles[order.user_id]?.name || 'Carregando...';
-            const customerCpf = profiles[order.user_id]?.cpf || 'N/A';
+            const customer = getOrderCustomer(order, profiles);
+            const customerName = customer.name;
+            const customerCpf = customer.cpf;
             const gwLabel = order.payment_gateway === 'asaas' ? 'Asaas' : order.payment_gateway === 'mercadopago' ? 'Mercado Pago' : order.payment_gateway || '';
             const methodLabel = order.payment_method === 'pix' ? 'PIX' : order.payment_method === 'credit_card' ? 'Cartão de Crédito' : order.payment_method === 'debit_card' ? 'Cartão de Débito' : order.card_brand ? 'Cartão' : order.qr_code_base64 ? 'PIX' : order.payment_method || '';
             const isLoading = loadingOrderId === order.id;
@@ -304,9 +310,7 @@ export function TriagemSection({ orders, profiles, onStatusChanged, openLabelDia
 
                   {/* Meta row */}
                   <div className="px-4 pb-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground border-t pt-3">
-                    <span><span className="opacity-70">Nome:</span> <span className="font-mono">{customerName}</span></span>
-                    <span><span className="opacity-70">CPF:</span> <span className="font-mono">{customerCpf}</span></span>
-                    <span><span className="opacity-70">CEP:</span> <span className="font-mono">{order.shipping_cep || 'N/A'}</span></span>
+                    <OrderCustomerInfo order={order} profiles={profiles} />
                     <span>
                       <span className="opacity-70">Pagamento:</span>{' '}
                       <span className="font-mono">

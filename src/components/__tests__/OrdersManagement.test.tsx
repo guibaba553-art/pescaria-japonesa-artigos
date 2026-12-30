@@ -122,6 +122,25 @@ const { mockSupabaseFrom } = vi.hoisted(() => {
     },
   ];
 
+  mockOrders.push(...[
+    {
+      ...mockOrders[0], id: 'guest-pending', user_id: null,
+      guest_name: 'Comprador Rápido', guest_cpf: '52998224725', guest_phone: '66999998888',
+      shipping_cep: '', shipping_address: 'Retirada na loja — Pessoa que vai retirar: Ana Retirada',
+    },
+    {
+      ...mockOrders[0], id: 'guest-preparing', user_id: null, status: 'em_preparo',
+      guest_name: 'Visitante Preparo', guest_cpf: '52998224725', guest_phone: '66999997777',
+      shipping_cep: '', shipping_address: 'Retirada na loja — Pessoa que vai retirar: José Retirada',
+    },
+    {
+      ...mockOrders[0], id: 'guest-delivery', user_id: null, delivery_type: 'delivery',
+      guest_name: 'Visitante Entrega', guest_cpf: '52998224725', guest_phone: '66999996666',
+      shipping_cost: 15, shipping_cep: '78550000',
+      shipping_address: 'Rua das Flores, 123 — Casa — Centro, Sorriso/MT',
+    },
+  ] as any);
+
   const mockRefunds: any[] = [
     { order_id: 'order-5', amount: 18.00, status: 'approved' },
   ];
@@ -585,5 +604,37 @@ describe('CancelledOrdersView — integration', () => {
   it('returns null gateway link when no payment_id', () => {
     const url = getGatewayUrl('mercadopago', null);
     expect(url).toBeNull();
+  });
+});
+
+
+describe('informações dos pedidos de compra rápida', () => {
+  it('mostra contato e pessoa que retira sem exigir conta nem CEP de retirada', async () => {
+    render(<MemoryRouter><OrdersManagement /></MemoryRouter>);
+    expect(await screen.findByText('66999998888')).toBeInTheDocument();
+    expect(screen.getByText('Ana Retirada')).toBeInTheDocument();
+    expect(screen.getAllByText('Compra rápida').length).toBeGreaterThan(0);
+  });
+
+  it('mostra comprador, CPF e telefone do visitante também na preparação', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><OrdersManagement /></MemoryRouter>);
+    await screen.findByText('66999998888');
+    await user.click(screen.getByRole('tab', { name: /Em Preparação/ }));
+    expect(await screen.findByText('66999997777')).toBeInTheDocument();
+    expect(screen.getAllByText('Visitante Preparo').length).toBeGreaterThan(0);
+    expect(screen.getByText('José Retirada')).toBeInTheDocument();
+    expect(screen.queryByText('Carregando...')).not.toBeInTheDocument();
+    expect(screen.queryByText('CEP:')).not.toBeInTheDocument();
+  });
+
+  it('mostra endereço completo e CEP de entrega no resumo', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><OrdersManagement /></MemoryRouter>);
+    await screen.findByText('66999998888');
+    await user.click(screen.getByRole('button', { name: /Entrega/ }));
+    expect(await screen.findByText('Rua das Flores, 123 — Casa — Centro, Sorriso/MT')).toBeInTheDocument();
+    expect(screen.getByText('78550000')).toBeInTheDocument();
+    expect(screen.getByText('66999996666')).toBeInTheDocument();
   });
 });

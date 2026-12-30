@@ -33,3 +33,5 @@
 - [x] Excluir produtos do catálogo sem apagar histórico e impedir novas vendas desses itens; exclusão simulada conferida no catálogo, consulta pública aceita e testes de carrinho passaram.
 
 - [x] Compra rápida: pessoa que vai retirar opcional, separada do comprador, preservada ao reabrir PIX e exibida para a loja; 28 testes passaram e tela conferida no computador/celular sem cobrança real.
+
+- [x] Pedidos de compra rápida: mostrar nome, CPF, telefone, retirada e endereço/CEP de entrega em todas as etapas; pedido real em preparo e triagem conferidos sem alterar status ou pagamento.
