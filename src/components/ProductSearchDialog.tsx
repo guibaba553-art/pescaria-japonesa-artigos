@@ -34,7 +34,7 @@ export function ProductSearchDialog({ open, onOpenChange, onSelect }: Props) {
     setSearch('');
     (async () => {
       const [prodsRes, varsRes] = await Promise.all([
-        supabase.rpc('get_products_admin'),
+        supabase.rpc('get_products_admin').is('deleted_at', null),
         supabase.from('product_variations').select('id, product_id, name, stock, image_url'),
       ]);
 

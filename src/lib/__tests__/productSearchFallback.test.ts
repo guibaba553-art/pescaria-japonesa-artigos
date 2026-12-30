@@ -6,6 +6,7 @@ let nextResult: any = { data: [], error: null };
 function createBuilder() {
   const builder: Record<string, any> = {
     select: vi.fn(() => builder),
+    is: vi.fn(() => builder),
     eq: vi.fn(() => builder),
     gt: vi.fn(() => builder),
     order: vi.fn(() => builder),
@@ -38,6 +39,7 @@ describe('searchProductsFallback', () => {
     expect(result).toHaveLength(1);
     expect(result[0].name).toBe('Carretilha Shimano');
     expect(mockSupabase.from).toHaveBeenCalledWith('products');
+    expect(mockSupabase.from.mock.results.at(-1)?.value.is).toHaveBeenCalledWith('deleted_at', null);
   });
 
   it('excludes pdv_only products', async () => {

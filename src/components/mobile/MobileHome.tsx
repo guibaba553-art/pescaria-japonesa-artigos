@@ -155,7 +155,7 @@ export default function MobileHome() {
     const loadCritical = async () => {
       const { data } = await supabase
         .from("products")
-        .select(PUBLIC_PRODUCT_COLUMNS_WITH_VARIATIONS)
+        .select(PUBLIC_PRODUCT_COLUMNS_WITH_VARIATIONS).is('deleted_at', null)
         .eq("pdv_only", false)
         .eq("on_sale", true)
         .gt("stock", 0)
@@ -174,7 +174,7 @@ export default function MobileHome() {
       const [feat, top] = await Promise.all([
         supabase
           .from("products")
-          .select(PUBLIC_PRODUCT_COLUMNS_WITH_VARIATIONS)
+          .select(PUBLIC_PRODUCT_COLUMNS_WITH_VARIATIONS).is('deleted_at', null)
           .eq("pdv_only", false)
           .eq("featured", true)
           .gt("stock", 0)
@@ -182,7 +182,7 @@ export default function MobileHome() {
           .limit(8),
         supabase
           .from("products")
-          .select(PUBLIC_PRODUCT_COLUMNS_WITH_VARIATIONS)
+          .select(PUBLIC_PRODUCT_COLUMNS_WITH_VARIATIONS).is('deleted_at', null)
           .eq("pdv_only", false)
           .gt("stock", 0)
           .order("rating", { ascending: false, nullsFirst: false })

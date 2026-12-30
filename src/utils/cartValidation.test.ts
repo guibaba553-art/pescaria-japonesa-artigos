@@ -27,7 +27,7 @@ function makeSupabaseInventoryMock({
   products,
   variations,
 }: {
-  products: Array<{ id: string; stock: number }>;
+  products: Array<{ id: string; stock: number; deleted_at?: string | null }>;
   variations: Array<{ id: string; product_id: string; stock: number; sku?: string | null; name?: string | null; price?: number | null }>;
 }) {
   return {
@@ -300,5 +300,12 @@ describe('Integração: deleção/recriação de variação no PDV', () => {
       },
     ]);
     expect(cart.reduce((sum, item) => sum + item.quantity, 0)).toBeGreaterThan(result.resolvedItems[0]!.availableStock);
+  });
+});
+
+describe('produtos excluídos no caixa', () => {
+  it.each([false, true])('bloqueia nova venda com produto excluído, com variação: %s', async (withVariation) => {
+    const client = makeSupabaseInventoryMock({ products: [{ id: 'p1', stock: 20, deleted_at: '2026-12-30' }], variations: [{ id: 'v1', product_id: 'p1', stock: 20 }] });
+    await expect(resolveCartInventory(client as any, [{ product: { id: 'p1', name: 'Produto excluído' }, quantity: 1, variation: withVariation ? { id: 'v1' } : null }])).rejects.toThrow('Produto excluído do catálogo');
   });
 });

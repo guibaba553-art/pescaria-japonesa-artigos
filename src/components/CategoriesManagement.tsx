@@ -69,7 +69,7 @@ export function CategoriesManagement() {
       .limit(20000);
     const linkedIds = Array.from(new Set((links || []).map((l: any) => l.product_id)));
 
-    let query = supabase.from('products').select('id, name, image_url, price').order('name');
+    let query = supabase.from('products').select('id, name, image_url, price').is('deleted_at', null).order('name');
     query = linkedIds.length
       ? query.or(`subcategory.eq."${sub.name.replace(/"/g, '')}",id.in.(${linkedIds.join(',')})`)
       : query.eq('subcategory', sub.name);

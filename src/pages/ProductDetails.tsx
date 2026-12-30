@@ -74,7 +74,7 @@ export default function ProductDetails() {
     setQuantity(1);
     const { data, error } = await supabase
       .from('products')
-      .select(PUBLIC_PRODUCT_COLUMNS).eq('site_has_price', true)
+      .select(PUBLIC_PRODUCT_COLUMNS).is('deleted_at', null).eq('site_has_price', true)
       .eq('id', id)
       .eq('pdv_only', false)
       .maybeSingle();
@@ -86,6 +86,9 @@ export default function ProductDetails() {
         variant: 'destructive'
       });
       navigate('/produtos');
+    } else if (!data) {
+      navigate('/produtos');
+      return;
     } else {
       const prod = data as unknown as Product;
       setProduct(prod);

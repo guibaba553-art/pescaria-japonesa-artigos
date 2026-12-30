@@ -60,7 +60,7 @@ export default function AdminCatalog() {
   const loadDraftCount = async () => {
     const { count } = await supabase
       .from('products')
-      .select('id', { count: 'exact', head: true })
+      .select('id', { count: 'exact', head: true }).is('deleted_at', null)
       .eq('category', 'Pendente Revisão');
     setDraftCount(count ?? 0);
   };
@@ -68,7 +68,8 @@ export default function AdminCatalog() {
   const loadLabelCount = async () => {
     const { count } = await supabase
       .from('product_label_pending')
-      .select('id', { count: 'exact', head: true })
+      .select('id, products:product_id!inner(id)', { count: 'exact', head: true })
+      .is('products.deleted_at', null)
       .gt('pending_qty', 0);
     setLabelCount(count ?? 0);
   };

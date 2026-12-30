@@ -51,9 +51,10 @@ export function LabelsManagement() {
         .from('product_label_pending')
         .select(
           `id, product_id, variation_id, pending_qty,
-           products:product_id(name, sku),
+           products:product_id!inner(name, sku),
            product_variations:variation_id(name, sku)`
         )
+        .is('products.deleted_at', null)
         .gt('pending_qty', 0)
         .order('updated_at', { ascending: false });
 

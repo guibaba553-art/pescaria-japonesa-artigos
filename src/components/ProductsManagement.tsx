@@ -29,7 +29,7 @@ import { DraftRestoreBanner } from '@/components/DraftRestoreBanner';
 import { normalizeProductImage } from '@/utils/normalizeProductImage';
 import { upscaleImage } from '@/utils/upscaleImage';
 import { parseOptionalMeasurementInput } from '@/utils/productMeasurements';
-import { deleteProductSafely } from '@/lib/deleteProductSafely';
+import { archiveProduct } from '@/lib/archiveProduct';
 
 interface Product {
   id: string;
@@ -153,7 +153,7 @@ export function ProductsManagement() {
   const loadProducts = async () => {
     // Usa RPC para incluir campos sensíveis (custo, preço PDV, margens) visíveis apenas a admin/funcionário
     const [{ data, error }, { data: vData, error: vError }, { data: vaData }] = await Promise.all([
-      supabase.rpc('get_products_admin'),
+      supabase.rpc('get_products_admin').is('deleted_at', null),
       supabase.from('product_variations').select('product_id, weight_grams, length_cm, width_cm, height_cm'),
       supabase.rpc('get_product_variations_admin'),
     ]);
@@ -195,16 +195,10 @@ export function ProductsManagement() {
     }
   };
 
-  const handleDelete = async (id: string, imageUrl: string | null) => {
-    if (!confirm('Tem certeza que deseja deletar este produto?')) return;
+  const handleDelete = async (id: string) => {
+    if (!confirm('Excluir este produto do catálogo e das novas vendas? Vendas, notas e movimentações anteriores serão preservadas.')) return;
     try {
-      await deleteProductSafely(
-        () => supabase.from('products').delete().eq('id', id),
-        async () => {
-          const fileName = imageUrl?.split('/').pop();
-          if (fileName) await supabase.storage.from('product-images').remove([fileName]);
-        },
-      );
+      await archiveProduct(supabase, id);
       try {
         const dp = products.find((p) => p.id === id);
         await supabase.rpc('log_admin_access', {
@@ -212,10 +206,10 @@ export function ProductsManagement() {
           p_details: { product_name: dp?.name, category: dp?.category },
         });
       } catch {}
-      toast({ title: 'Produto deletado' });
+      toast({ title: 'Produto excluído do catálogo', description: 'Vendas, notas, imagens e movimentações anteriores foram preservadas.' });
       loadProducts();
     } catch (error: any) {
-      toast({ title: 'Erro ao deletar', description: error.message, variant: 'destructive' });
+      toast({ title: 'Erro ao excluir', description: error.message, variant: 'destructive' });
     }
   };
 
@@ -468,7 +462,7 @@ export function ProductsManagement() {
                         <Button variant="ghost" size="icon" className="hover:bg-primary/10 hover:text-primary shrink-0 h-8 w-8" onClick={() => setPurchaseDialog(product)} title="Adicionar à lista de compras">
                           <ShoppingBasket className="w-3.5 h-3.5" />
                         </Button>
-                        <Button variant="ghost" size="icon" className="hover:bg-destructive/10 hover:text-destructive shrink-0 h-8 w-8" onClick={() => handleDelete(product.id, product.image_url)}>
+                        <Button variant="ghost" size="icon" className="hover:bg-destructive/10 hover:text-destructive shrink-0 h-8 w-8" aria-label={`Excluir ${product.name}`} onClick={() => handleDelete(product.id)}>
                           <Trash2 className="w-3.5 h-3.5" />
                         </Button>
                       </div>

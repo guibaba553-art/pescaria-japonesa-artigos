@@ -78,7 +78,7 @@ export function LinkExistingProductDialog({
       try {
         const { data, error } = await supabase
           .from('products')
-          .select('id, name, sku, stock, price, category')
+          .select('id, name, sku, stock, price, category').is('deleted_at', null)
           .or(`name.ilike.%${q}%,sku.ilike.%${q}%`)
           .order('name')
           .limit(20);

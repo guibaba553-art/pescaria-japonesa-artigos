@@ -20,7 +20,7 @@ Deno.serve(async (req) => {
 
     const { data: products, error } = await supabase
       .from("products")
-      .select("id, updated_at")
+      .select("id, updated_at").is("deleted_at", null)
       .order("updated_at", { ascending: false })
       .limit(5000);
 

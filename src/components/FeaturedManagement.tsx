@@ -32,7 +32,7 @@ export function FeaturedManagement() {
   const [searchQuery, setSearchQuery] = useState('');
 
   const load = async () => {
-    const { data, error } = await supabase.rpc('get_products_admin');
+    const { data, error } = await supabase.rpc('get_products_admin').is('deleted_at', null);
     if (error) toast({ title: 'Erro', description: error.message, variant: 'destructive' });
     else setProducts(((data as Product[]) || []).sort((a, b) => a.name.localeCompare(b.name)));
   };

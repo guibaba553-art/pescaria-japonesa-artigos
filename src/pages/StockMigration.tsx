@@ -1,3 +1,4 @@
+import { archiveProduct } from '@/lib/archiveProduct';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
@@ -131,7 +132,7 @@ export default function StockMigration() {
       setLoadingProducts(true);
       const { data, error } = await supabase
         .from('products')
-        .select('id, name, sku, stock, category')
+        .select('id, name, sku, stock, category').is('deleted_at', null)
         .order('name')
         .limit(5000);
       if (error) {
@@ -290,7 +291,7 @@ export default function StockMigration() {
         ok++;
       } catch (e: any) {
         if (createdDraftId) {
-          await supabase.from('products').delete().eq('id', createdDraftId);
+          await archiveProduct(supabase, createdDraftId);
         }
         next[i] = { ...r, applied: false, error: e.message };
         err++;

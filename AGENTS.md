@@ -108,7 +108,7 @@ Every implementation or bugfix starts with a failing test, then the fix. No exce
 
 ## Watch out for
 
-- Database delete guards must reject removal of products or variations referenced by sales or stock movements; remove product media only after successful deletion to preserve historical records.
+- Catalog removal uses products.deleted_at through archiveProduct; active selectors filter it, while historical/fiscal readers keep rows and media. Physical-delete guards remain for referenced products/variations, and order_items inserts reject removed products to protect new sales.
 - Triagem totals use the recorded order total, not a recalculation from item rows, because missing historical items must not erase the charged amount.
 
 - Cash reinforcement must use the atomic `register_cash_reinforcement` RPC with denomination counts; this keeps drawer inventory and the financial movement consistent under concurrent sales.

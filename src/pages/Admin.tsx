@@ -30,7 +30,7 @@ export default function Admin() {
 
   useEffect(() => {
     (async () => {
-      const { data } = await supabase.from('products').select('id, category, stock');
+      const { data } = await supabase.from('products').select('id, category, stock').is('deleted_at', null);
       setProducts(data || []);
     })();
   }, []);

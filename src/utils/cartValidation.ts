@@ -124,7 +124,7 @@ export async function resolveCartInventory(
 
   const [productsResult, variationsResult] = await Promise.all([
     productIds.length > 0
-      ? supabase.from('products').select('id, stock').in('id', productIds)
+      ? supabase.from('products').select('id, stock, deleted_at').in('id', productIds)
       : Promise.resolve({ data: [], error: null }),
     variationProductIds.length > 0
       ? supabase
@@ -161,7 +161,9 @@ export async function resolveCartInventory(
   ));
 
   const reconciledVariationIds = new Map<string, string>();
+  const removedProducts = new Set((productsResult.data || []).filter((p: any) => p.deleted_at).map((p: any) => p.id));
   const resolvedItems = cart.map(item => {
+    if (removedProducts.has(item.product.id)) throw new Error(`Produto excluído do catálogo: ${item.product.name}. Remova-o do carrinho.`);
     const productStock = productsById.get(item.product.id) ?? toNumber(item.product.stock);
 
     if (!item.variation) {

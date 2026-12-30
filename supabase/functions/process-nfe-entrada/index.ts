@@ -136,7 +136,7 @@ serve(async (req) => {
       if (produto.vincular_produto_id) {
         const { data } = await supabase
           .from('products')
-          .select('*')
+          .select('*').is('deleted_at', null)
           .eq('id', produto.vincular_produto_id)
           .maybeSingle();
         produtoExistente = data;
@@ -147,7 +147,7 @@ serve(async (req) => {
       if (!produtoExistente && produto.ean && produto.ean !== 'SEM GTIN') {
         const { data } = await supabase
           .from('products')
-          .select('*')
+          .select('*').is('deleted_at', null)
           .eq('sku', produto.ean)
           .maybeSingle();
         produtoExistente = data;
@@ -158,7 +158,7 @@ serve(async (req) => {
       if (!produtoExistente && produto.sku) {
         const { data } = await supabase
           .from('products')
-          .select('*')
+          .select('*').is('deleted_at', null)
           .eq('sku', produto.sku)
           .maybeSingle();
         produtoExistente = data;
@@ -169,7 +169,7 @@ serve(async (req) => {
       if (!produtoExistente) {
         const { data } = await supabase
           .from('products')
-          .select('*')
+          .select('*').is('deleted_at', null)
           .ilike('name', produto.nome)
           .maybeSingle();
         produtoExistente = data;

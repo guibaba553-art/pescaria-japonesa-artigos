@@ -187,7 +187,7 @@ export function AllProductsLabels({ storeName }: Props) {
       const res: any = await fetchWithRetry(async () =>
         await supabase
           .from('products')
-          .select('id, name, sku, stock')
+          .select('id, name, sku, stock').is('deleted_at', null)
           .order('name', { ascending: true })
           .limit(2000)
       );
@@ -198,7 +198,7 @@ export function AllProductsLabels({ storeName }: Props) {
       const res: any = await fetchWithRetry(async () =>
         await supabase
           .from('product_variations')
-          .select('id, product_id, name, sku, stock, products:product_id(name)')
+          .select('id, product_id, name, sku, stock, products:product_id!inner(name)').is('products.deleted_at', null)
           .order('name', { ascending: true })
           .limit(2000)
       );

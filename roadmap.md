@@ -29,3 +29,5 @@
 - [x] Reaproveitar endereço e recebimento do carrinho na compra rápida, sem repetição — endereço e retirada conferidos no navegador
 - [x] Remover consultas e carregamentos desnecessários desse fluxo — nenhuma consulta de dimensões; cartão/PIX sob demanda; 74 testes passaram
 - [x] Compra rápida: botão reabre o mesmo PIX depois de fechado, sem novo pedido (clique duplo e recarregar a página incluídos) — conferido no navegador
+
+- [x] Excluir produtos do catálogo sem apagar histórico e impedir novas vendas desses itens; exclusão simulada conferida no catálogo, consulta pública aceita e testes de carrinho passaram.

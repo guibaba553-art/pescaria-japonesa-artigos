@@ -1,3 +1,4 @@
+import { archiveProduct } from '@/lib/archiveProduct';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { Button } from '@/components/ui/button';
@@ -79,7 +80,7 @@ export function DraftProducts({ onChange }: { onChange?: () => void }) {
     setLoading(true);
     const { data, error } = await supabase
       .from('products')
-      .select('id, name, description, short_description, price, stock, sku, ncm, category, image_url, weight_grams, length_cm, width_cm, height_cm')
+      .select('id, name, description, short_description, price, stock, sku, ncm, category, image_url, weight_grams, length_cm, width_cm, height_cm').is('deleted_at', null)
       .eq('category', 'Pendente Revisão')
       .order('created_at', { ascending: false });
 
@@ -120,7 +121,7 @@ export function DraftProducts({ onChange }: { onChange?: () => void }) {
     const handle = setTimeout(async () => {
       let query = supabase
         .from('products')
-        .select('id, name, stock, sku, image_url, category')
+        .select('id, name, stock, sku, image_url, category').is('deleted_at', null)
         .neq('category', 'Pendente Revisão')
         .neq('id', editing.id)
         .order('name', { ascending: true })
@@ -158,8 +159,7 @@ export function DraftProducts({ onChange }: { onChange?: () => void }) {
       if (rpcErr) throw rpcErr;
 
       // Remove o rascunho
-      const { error: delErr } = await supabase.from('products').delete().eq('id', editing.id);
-      if (delErr) throw delErr;
+      await archiveProduct(supabase, editing.id);
 
       toast({
         title: 'Estoque mesclado!',
@@ -220,9 +220,10 @@ export function DraftProducts({ onChange }: { onChange?: () => void }) {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Excluir este rascunho? Esta ação não pode ser desfeita.')) return;
-    const { error } = await supabase.from('products').delete().eq('id', id);
-    if (error) {
+    if (!confirm('Excluir este rascunho? Seu histórico será preservado.')) return;
+    try {
+      await archiveProduct(supabase, id);
+    } catch (error: any) {
       toast({ title: 'Erro ao excluir', description: error.message, variant: 'destructive' });
       return;
     }

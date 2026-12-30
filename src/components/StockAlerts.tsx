@@ -32,7 +32,7 @@ export function StockAlerts() {
 
   const openProductEdit = async (productId: string) => {
     const { data, error } = await supabase.rpc('get_product_admin', { p_id: productId });
-    if (error || !data || data.length === 0) {
+    if (error || !data || data.length === 0 || data[0].deleted_at) {
       toast({ title: 'Erro ao carregar produto', description: error?.message, variant: 'destructive' });
       return;
     }
@@ -41,7 +41,7 @@ export function StockAlerts() {
 
   const load = async () => {
     const [prodsRes, varsRes, listItemsRes, dismissedRes] = await Promise.all([
-      supabase.rpc('get_products_admin'),
+      supabase.rpc('get_products_admin').is('deleted_at', null),
       supabase.from('product_variations').select('id, product_id, name, stock, image_url, min_stock'),
       supabase.from('purchase_list_items').select('product_id, variation_id'),
       supabase.from('dismissed_stock_alerts').select('product_id, variation_id'),

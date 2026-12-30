@@ -2136,6 +2136,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           csosn: string | null
+          deleted_at: string | null
           description: string
           featured: boolean
           freight_pct: number
@@ -2200,6 +2201,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           csosn?: string | null
+          deleted_at?: string | null
           description: string
           featured?: boolean
           freight_pct?: number
@@ -2263,6 +2265,7 @@ export type Database = {
           created_at?: string
           created_by?: string | null
           csosn?: string | null
+          deleted_at?: string | null
           description?: string
           featured?: boolean
           freight_pct?: number
@@ -3334,6 +3337,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           csosn: string | null
+          deleted_at: string | null
           description: string
           featured: boolean
           freight_pct: number
@@ -3488,6 +3492,7 @@ export type Database = {
           created_at: string
           created_by: string | null
           csosn: string | null
+          deleted_at: string | null
           description: string
           featured: boolean
           freight_pct: number

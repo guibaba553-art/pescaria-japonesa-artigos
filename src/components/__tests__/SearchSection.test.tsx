@@ -39,6 +39,7 @@ function createBuilder(initialResult?: any) {
   const result = initialResult ?? nextFromResult;
   const builder: Record<string, any> = {
     select: vi.fn(() => builder),
+    is: vi.fn(() => builder),
     eq: vi.fn(() => builder),
     gt: vi.fn(() => builder),
     order: vi.fn(() => builder),

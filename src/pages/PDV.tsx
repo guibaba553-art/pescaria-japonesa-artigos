@@ -675,7 +675,7 @@ export default function PDV() {
       // eslint-disable-next-line no-constant-condition
       while (true) {
         const { data: page, error } = await supabase
-          .rpc('get_products_admin')
+          .rpc('get_products_admin').is('deleted_at', null)
           .range(from, from + PAGE_P - 1);
         if (error) throw error;
         if (!page || page.length === 0) break;
@@ -1225,7 +1225,7 @@ export default function PDV() {
         if (prodErr) throw prodErr;
         if (varsErr) throw varsErr;
         const prod = prods?.[0];
-        if (!prod) return null;
+        if (!prod || prod.deleted_at) return null;
         return { ...prod, variations: vars || [] } as Product;
       };
 
@@ -1256,7 +1256,7 @@ export default function PDV() {
 
       const { data: dbProds, error: prodErr } = await supabase
         .from('products')
-        .select('id')
+        .select('id').is('deleted_at', null)
         .in('sku', candidates)
         .limit(1);
       if (prodErr) console.error('Erro busca produto:', prodErr);

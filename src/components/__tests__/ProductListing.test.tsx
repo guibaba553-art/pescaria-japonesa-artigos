@@ -10,6 +10,7 @@ function createBuilder() {
   const resolveValue = nextResult;
   const builder: Record<string, any> = {
     select: vi.fn(() => builder),
+    is: vi.fn(() => builder),
     eq: vi.fn(() => builder),
     gt: vi.fn(() => builder),
     in: vi.fn(() => builder),

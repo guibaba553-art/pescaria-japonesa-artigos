@@ -63,7 +63,7 @@ export async function validateSiteCart(
 
       const { data: product, error: productError } = await supabase
         .from('products')
-        .select('id, on_sale, sale_price, sale_ends_at, sale_limit_qty, sale_sold_qty, price, min_sale_price')
+        .select('deleted_at, id, on_sale, sale_price, sale_ends_at, sale_limit_qty, sale_sold_qty, price, min_sale_price')
         .eq('id', (variation as any).product_id)
         .maybeSingle();
 
@@ -71,7 +71,7 @@ export async function validateSiteCart(
         continue;
       }
 
-      if (!product) {
+      if (!product || product.deleted_at) {
         issues.push({
           cartItemKey: item.cartItemKey,
           name: item.name,
@@ -105,7 +105,7 @@ export async function validateSiteCart(
     } else {
       const { data: product, error: productError } = await supabase
         .from('products')
-        .select('id, price, sale_price, on_sale, sale_ends_at, sale_limit_qty, sale_sold_qty, stock')
+        .select('deleted_at, id, price, sale_price, on_sale, sale_ends_at, sale_limit_qty, sale_sold_qty, stock')
         .eq('id', item.id)
         .maybeSingle();
 
@@ -113,7 +113,7 @@ export async function validateSiteCart(
         continue;
       }
 
-      if (!product) {
+      if (!product || product.deleted_at) {
         issues.push({
           cartItemKey: item.cartItemKey,
           name: item.name,

@@ -57,7 +57,7 @@ export function SubcategoryProductPicker({
       setLoading(true);
       const { data, error } = await supabase
         .from('products')
-        .select('id, name, sku, category, subcategory, image_url, images, price')
+        .select('id, name, sku, category, subcategory, image_url, images, price').is('deleted_at', null)
         .order('name', { ascending: true })
         .limit(1000);
       if (error) {

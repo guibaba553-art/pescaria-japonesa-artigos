@@ -220,7 +220,7 @@ export function PromotionsManagement() {
   const load = async () => {
     setLoading(true);
     const { data: prods, error: e1 } = await supabase
-      .rpc('get_products_admin');
+      .rpc('get_products_admin').is('deleted_at', null);
     if (e1) {
       toast({ title: 'Erro ao carregar produtos', description: e1.message, variant: 'destructive' });
       setLoading(false);

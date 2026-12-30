@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 // ─── Mocks ────────────────────────────────────────────────
 const mockSupabaseQuery: any = {
   select: vi.fn(() => mockSupabaseQuery),
+  is: vi.fn(() => mockSupabaseQuery),
   eq: vi.fn(() => mockSupabaseQuery),
   gt: vi.fn(() => mockSupabaseQuery),
   ilike: vi.fn(() => mockSupabaseQuery),
@@ -77,6 +78,7 @@ describe('Header — busca tolerante', () => {
 
     await waitFor(() => {
       expect(mockSupabaseQuery.select).toHaveBeenCalled();
+      expect(mockSupabaseQuery.is).toHaveBeenCalledWith('deleted_at', null);
       expect(mockSupabaseQuery.eq).toHaveBeenCalledWith('pdv_only', false);
       expect(mockSupabaseQuery.gt).toHaveBeenCalledWith('stock', 0);
       expect(mockSupabaseQuery.or).toHaveBeenCalledWith(
