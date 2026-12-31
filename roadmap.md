@@ -35,3 +35,5 @@
 - [x] Compra rápida: pessoa que vai retirar opcional, separada do comprador, preservada ao reabrir PIX e exibida para a loja; 28 testes passaram e tela conferida no computador/celular sem cobrança real.
 
 - [x] Pedidos de compra rápida: mostrar nome, CPF, telefone, retirada e endereço/CEP de entrega em todas as etapas; pedido real em preparo e triagem conferidos sem alterar status ou pagamento.
+
+- [x] Compra rápida: associar CPF já cadastrado ao histórico do cliente sem duplicar ou alterar cadastro; entrega repetida, retirada, CPF pontuado e novo cliente conferidos em testes transacionais; dados de pagamento e notas separados; 705 testes passaram e entrega simulada conferida na tela.

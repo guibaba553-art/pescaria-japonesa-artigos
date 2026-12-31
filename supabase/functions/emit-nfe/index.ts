@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { resolveDestinatarioIE } from "../_shared/nfeDestinatarioIE.ts";
+import { getGuestFiscalCustomer } from "../_shared/guestAccess.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -241,19 +242,21 @@ serve(async (req) => {
       return !s || s === '00000000' || s.toUpperCase() === 'NAO INFORMADO';
     };
 
-    if (manualCustomer) {
-      destNome = (manualCustomer.company_name || manualCustomer.full_name || manualCustomer.name || '').trim();
-      destCpf = cleanDoc(manualCustomer.cpf);
-      destCnpj = cleanDoc(manualCustomer.cnpj);
-      destIE = (manualCustomer.inscricao_estadual || '').trim();
-      destIEIndicador = manualCustomer.ie_indicador != null ? String(manualCustomer.ie_indicador).trim() : null;
-      if (!isBlank(manualCustomer.street)) addr.logradouro = manualCustomer.street;
-      if (!isBlank(manualCustomer.number)) addr.numero = manualCustomer.number;
-      if (!isBlank(manualCustomer.complemento)) addr.complemento = manualCustomer.complemento;
-      if (!isBlank(manualCustomer.neighborhood)) addr.bairro = manualCustomer.neighborhood;
-      if (!isBlank(manualCustomer.municipio)) addr.municipio = manualCustomer.municipio;
-      if (!isBlank(manualCustomer.uf)) addr.uf = manualCustomer.uf;
-      if (!isBlank(manualCustomer.cep)) addr.cep = cleanDoc(manualCustomer.cep);
+    const guestCustomer = getGuestFiscalCustomer(order);
+    if (manualCustomer || guestCustomer) {
+      const recipient = manualCustomer || guestCustomer;
+      destNome = (recipient.company_name || recipient.full_name || recipient.name || '').trim();
+      destCpf = cleanDoc(recipient.cpf);
+      destCnpj = cleanDoc(recipient.cnpj);
+      destIE = (recipient.inscricao_estadual || '').trim();
+      destIEIndicador = recipient.ie_indicador != null ? String(recipient.ie_indicador).trim() : null;
+      if (!isBlank(recipient.street)) addr.logradouro = recipient.street;
+      if (!isBlank(recipient.number)) addr.numero = recipient.number;
+      if (!isBlank(recipient.complemento)) addr.complemento = recipient.complemento;
+      if (!isBlank(recipient.neighborhood)) addr.bairro = recipient.neighborhood;
+      if (!isBlank(recipient.municipio)) addr.municipio = recipient.municipio;
+      if (!isBlank(recipient.uf)) addr.uf = recipient.uf;
+      if (!isBlank(recipient.cep)) addr.cep = cleanDoc(recipient.cep);
     } else {
       destNome = (profile?.full_name || '').trim();
       destCpf = cleanDoc(profile?.cpf);

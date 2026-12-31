@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { getGuestFiscalCustomer } from "../_shared/guestAccess.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -182,6 +183,19 @@ serve(async (req) => {
           }),
           { headers: { ...corsHeaders, 'Content-Type': 'application/json' }, status: 200 }
         );
+      }
+    }
+
+    // The customer link identifies history, not the recipient data for this purchase.
+    // Applies to both the admin button and automatic emission.
+    if (body.order_id) {
+      const { data: order, error: orderError } = await supabase.from('orders')
+        .select('user_id, guest_name, guest_cpf, guest_phone')
+        .eq('id', body.order_id).maybeSingle();
+      if (orderError) throw orderError;
+      const guestCustomer = order && getGuestFiscalCustomer(order);
+      if (guestCustomer) {
+        body.customer = { cpf: guestCustomer.cpf, nome: guestCustomer.full_name };
       }
     }
 

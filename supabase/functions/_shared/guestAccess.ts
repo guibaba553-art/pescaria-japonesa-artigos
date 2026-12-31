@@ -19,7 +19,32 @@ export function guestTechnicalEmail(orderId: string): string {
   return `guest-${orderId}@japaspesca.com.br`;
 }
 
+/** The customer link is for history only; fiscal data belongs to this purchase. */
+export function getGuestFiscalCustomer(order: any) {
+  if (order.user_id || !order.guest_cpf) return null;
+  return {
+    full_name: order.guest_name || 'Cliente',
+    cpf: order.guest_cpf,
+    phone: order.guest_phone || '',
+    cep: order.shipping_cep,
+    street: order.shipping_street,
+    number: order.shipping_number,
+    complemento: order.shipping_complement,
+    neighborhood: order.shipping_neighborhood,
+    municipio: order.shipping_city,
+    uf: order.shipping_uf,
+  };
+}
+
 export async function getGuestCustomerData(supabase: any, order: any) {
+  if (!order.user_id && order.guest_cpf) {
+    return {
+      name: order.guest_name || 'Cliente',
+      email: guestTechnicalEmail(order.id),
+      cpfCnpj: order.guest_cpf,
+      phone: order.guest_phone || '',
+    };
+  }
   let customer: any = null;
   if (order.customer_id) {
     const { data } = await supabase

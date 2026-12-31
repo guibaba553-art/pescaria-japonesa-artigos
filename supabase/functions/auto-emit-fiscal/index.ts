@@ -5,6 +5,7 @@
 
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { getGuestFiscalCustomer } from '../_shared/guestAccess.ts';
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -110,7 +111,8 @@ serve(async (req) => {
     let isCnpj = false;
     let preferredEmission: 'nfce' | 'nfe' | null = null;
     let fullCustomer: any = null;
-    if (order.customer_id) {
+    const guestCustomer = getGuestFiscalCustomer(order);
+    if (order.customer_id && !guestCustomer) {
       const { data: c } = await supabase
         .from('customers')
         .select('full_name, cpf, cnpj, company_name, inscricao_estadual, ie_indicador, cep, street, number, complemento, neighborhood, municipio, uf, preferred_emission_type')
@@ -136,10 +138,10 @@ serve(async (req) => {
       }
     }
 
-    if (!customer && order.guest_cpf) {
+    if (guestCustomer) {
       customer = {
-        cpf: String(order.guest_cpf).replace(/\D/g, ''),
-        nome: order.guest_name || undefined,
+        cpf: String(guestCustomer.cpf).replace(/\D/g, ''),
+        nome: guestCustomer.full_name,
       };
     }
 

@@ -71,6 +71,13 @@
       "when": 1798637212711,
       "tag": "0009_skip_removed_products_in_reorder",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1798724846567,
+      "tag": "0010_link_guest_checkout_existing_customer",
+      "breakpoints": true
     }
   ]
 }
